@@ -115,18 +115,32 @@ same three pieces as `SourceWorkOrder → SourceWorkOrder-WorkOrder.js → WorkO
 - `WorkOrder.costliestWorkOrders(5)` starts with **WO-10454 ($4,657.50)**, then WO-11037 ($4,557.41).
 - As `maria.lopez@example.com`: `PartUsage.fetchCount()` → 665 (North Plant only).
 
-## Step 3 — Parts & Cost in the UI
+## Step 3 — UI: a new screen, then an edit to it
 
-**Goal.** A *Parts & Cost* screen (filters for site, supplier and date range; a total-cost tile; top-10 parts by cost),
-the *Parts used* panel on the work order page (replace the "Coming in step 3" placeholder), and a *Parts cost (last 30
-days)* tile on the Dashboard.
+**Goal.** Two changes on the same page. First a net new **Parts & Cost** screen built from the `PartUsage` data loaded in
+step 2; then an edit to that same screen.
 
-**Changes.** `ui/react/src/pages/Parts/PartsPage.tsx`, a route and nav item (`App.tsx`, `config/navigation.ts`),
-`WorkOrderDetailPage.tsx`, `DashboardPage.tsx`; `api/assetCareApi.ts` gets `partUsage` fetch helpers. Everything reads
-`PartUsage` directly so the Technician role's data permission keeps filtering.
+**Part A — new screen.** A table of `PartUsage` (part number, description, work order, quantity, total cost, supplier,
+used on), filters for **site** and **supplier**, and a **Total cost** tile that follows the filters. Add it to the
+navigation.
 
-**Check.** The total-cost tile equals $374,897.63 with no filters; the 30-day Dashboard tile equals
-`PartUsage.fetch` filtered on `usedAt >= dateTime('2026-11-07T00:00:00Z')` summed.
+**Changes.** `ui/react/src/pages/Parts/PartsPage.tsx`, a route and nav item (`App.tsx`, `config/navigation.ts`), and
+`partUsage` fetch helpers in `api/assetCareApi.ts`. Everything reads `PartUsage` directly so the Technician role's data
+permission keeps filtering. The 12 orphan records (no work order, so no site) show while no site is chosen and drop out as
+soon as one is.
+
+**Check.** No filters: 2,995 rows and a total of **$374,897.63**. Supplier *Westbridge Electric*: **$131,947.94**. Site
+*South Plant*: $106,988.53; *North Plant*: $80,362.51. As `maria.lopez@example.com` only North Plant (665 rows).
+
+**Part B — edit the same screen.** Add a bar chart of the **top 10 parts by total cost** (by part number, description
+shown) to the Parts & Cost page. It follows the filters, so choosing a site or supplier changes the chart and the total
+tile together. Only `PartsPage.tsx` (and its fetch helper) change.
+
+**Check.** No filters: bar 1 is **SNS-8101 Vibration sensor ($64,297.34)**, bar 2 BRG-5001 ($29,663.63), bar 10
+SNS-8102 ($14,387.15). With supplier *Westbridge Electric* selected the chart and the tile both change; clearing the
+filters brings the first values back.
+
+The work order page's "Parts used" placeholder and the Dashboard are not part of this step.
 
 ## Step 4 — Model v2 with `partsCost90d`
 
@@ -167,7 +181,7 @@ no access to `AssetRiskService`.
 `FailureEvent`, `AssetRiskScore`, `AssetSensorSeries`, `AssetRiskModelVersion`, `allow:Asset::sensorHistory`,
 `allow:AssetCareService::appInfo`; no `PartUsage`, no `changeStatus`. `AssetCareService.appInfo` gets a
 `canSeeParts` capability (`Authorizer.isAuthorized('PartUsage', 'fetch', null, true)`) and the UI hides the Parts & Cost
-nav item, the Parts used panel and the `totalPartsCost` column when it is false. Create a test user with
+nav item and the `totalPartsCost` column (wherever the UI shows it) when it is false. Create a test user with
 `TestIdp.createUser('viewer@example.com', 'Vik', 'Viewer', 'viewer@example.com')` and add it to the group.
 
 **Check.** As the viewer: all 60 assets visible, status control hidden, `PartUsage.fetch` → authorization error,
