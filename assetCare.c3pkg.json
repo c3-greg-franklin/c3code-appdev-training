@@ -1,6 +1,6 @@
 {
   "author": "{{author}}",
-  "name": "c3code-appdev-training",
+  "name": "assetCare",
   "description": "{{description}}",
   "dependencies": {
     "mcpServer": "8.10"
