@@ -35,6 +35,7 @@ function appInfo() {
   var canScore = Authorizer.isAuthorized('AssetRiskService', 'score', null, true);
   var canTrain = Authorizer.isAuthorized('AssetRiskService', 'train', null, true);
   var canChangeStatus = Authorizer.isAuthorized('WorkOrder', 'changeStatus', null, true);
+  var canReset = Authorizer.isAuthorized('AssetCareSetup', 'startReset', null, true);
 
   return AssetCareService.AppInfo.make({
     dataAsOf: config.configValue('dataAsOf'),
@@ -53,6 +54,7 @@ function appInfo() {
       canScore: canScore,
       canChangeStatus: canChangeStatus,
       canTrain: canTrain,
+      canReset: canReset,
     }),
   });
 }
