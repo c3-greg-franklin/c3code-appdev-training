@@ -1,30 +1,7 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "noEmit": true,
-    "paths": {
-      "@/*": [
-        "./src/*"
-      ],
-      "@c3/agentix-client-ui": [
-        "./build-types/vendored-library.d.ts"
-      ],
-      "@c3/agentix-client-ui/*": [
-        "./build-types/vendored-library.d.ts"
-      ]
-    }
+    "noEmit": true
   },
-  "include": [
-    "src",
-    "build-types"
-  ],
-  "exclude": [
-    "../agentix-chat-ui/**",
-    "node_modules",
-    "dist",
-    "tests",
-    "**/*.test.ts",
-    "**/*.test.tsx",
-    "**/__tests__/**"
-  ]
+  "exclude": ["tests", "**/*.test.ts", "**/*.test.tsx", "**/__tests__/**"]
 }

@@ -12,7 +12,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ExternalLink } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAppInfo } from '@/contexts/AppInfoProvider';
-import { useAssistantPanel } from '@/components/AssistantPanel/AssistantPanelContext';
 
 const RETURN_TO_KEY = 'assetcare.returnTo';
 const FINAL_LABEL = 'Final version';
@@ -29,7 +28,6 @@ function readReturnTo(): string | null {
 
 export function VersionSwitchButton() {
   const { info } = useAppInfo();
-  const { isOpen: assistantOpen } = useAssistantPanel();
   const [returnTo, setReturnTo] = useState<string | null>(null);
 
   useEffect(() => {
@@ -40,8 +38,7 @@ export function VersionSwitchButton() {
   if (!info) return null;
 
   const isFinal = info.versionLabel === FINAL_LABEL;
-  // Sit left of the assistant panel (440px wide) while it is open, so the button never covers the chat composer.
-  const wrapper = `fixed bottom-4 z-40 ${assistantOpen ? 'right-[456px]' : 'right-4'}`;
+  const wrapper = 'fixed bottom-4 right-4 z-40';
 
   if (isFinal) {
     if (!returnTo) return null;

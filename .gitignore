@@ -205,9 +205,3 @@ results/
 *.pat
 secrets*/
 *.secret
-
-# Vendored Agentix chat library ships its own src/lib/ (utils, cn); the repo-root
-# lib/ ignore rule would otherwise drop it and break the embed build. Last match wins,
-# so these negations must stay at the END of this file.
-!**/ui/agentix-chat-ui/src/lib/
-!**/ui/agentix-chat-ui/src/lib/**

@@ -7,28 +7,25 @@
  * This material may be covered by one or more patents or pending patent applications.
  */
 
-import React, { useEffect, useState } from "react";
-import { useLocation, useNavigate } from "react-router";
-import { Moon, Sun } from "lucide-react";
+import React, { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { Moon, Sun } from 'lucide-react';
 
-import {
-  SideNavPanelV2,
-  SideNavPanelV2Item,
-} from "@/components/ui/side-nav-panel-v2";
-import { useTheme } from "@/hooks/useTheme";
-import { navigationConfig } from "@/config/navigation";
-import { NavigationItem } from "@/types/navigation";
-import { RestartAppButton } from "@/components/common/RestartAppButton";
+import { SideNavPanelV2, SideNavPanelV2Item } from '@/components/ui/side-nav-panel-v2';
+import { useTheme } from '@/hooks/useTheme';
+import { navigationConfig } from '@/config/navigation';
+import { NavigationItem } from '@/types/navigation';
+import { RestartAppButton } from '@/components/common/RestartAppButton';
 
 // Key under which the sidebar expanded/collapsed state is persisted so it
 // survives a page refresh. Read once on mount, written on every toggle.
-const SIDENAV_EXPANDED_KEY = "c3.sidenav.expanded";
+const SIDENAV_EXPANDED_KEY = 'c3.sidenav.expanded';
 
 const readStoredExpanded = (): boolean => {
   try {
     const stored = window.localStorage.getItem(SIDENAV_EXPANDED_KEY);
     // Default to expanded when nothing has been persisted yet.
-    return stored === null ? true : stored === "true";
+    return stored === null ? true : stored === 'true';
   } catch {
     // localStorage can be unavailable (private mode, blocked cookies) — fall
     // back to the expanded default rather than crashing the shell.
@@ -61,22 +58,19 @@ export default function SideNav() {
   }, [expanded]);
 
   const isActiveRoute = (item: NavigationItem): boolean => {
-    if (item.path === "/") {
-      return location.pathname === "/";
+    if (item.path === '/') {
+      return location.pathname === '/';
     }
-    return (
-      location.pathname === item.path ||
-      location.pathname.startsWith(`${item.path}/`)
-    );
+    return location.pathname === item.path || location.pathname.startsWith(`${item.path}/`);
   };
 
   // The panel's controlled `value` is the path of the active nav item. Fall back
   // to '' (not undefined) when no route matches, so the panel stays a controlled
   // component — passing undefined would flip it controlled→uncontrolled and warn.
   const activeItem = navigationConfig.find(isActiveRoute);
-  const activeValue = activeItem?.path ?? "";
+  const activeValue = activeItem?.path ?? '';
 
-  const ThemeIcon = currentTheme === "dark" ? Sun : Moon;
+  const ThemeIcon = currentTheme === 'dark' ? Sun : Moon;
 
   return (
     <SideNavPanelV2
@@ -90,7 +84,7 @@ export default function SideNav() {
           <SideNavPanelV2Item
             value="__theme-toggle"
             icon={<ThemeIcon />}
-            label={`${currentTheme === "dark" ? "Light" : "Dark"} mode`}
+            label={`${currentTheme === 'dark' ? 'Light' : 'Dark'} mode`}
             onClick={(event) => {
               // This row is an action, not a route — don't let it become the
               // selected page. Toggle the theme and keep navigation state intact.

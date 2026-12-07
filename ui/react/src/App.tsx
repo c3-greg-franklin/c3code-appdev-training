@@ -4,7 +4,7 @@
  */
 
 import React, { Suspense, lazy } from 'react';
-import { Route, Routes } from 'react-router';
+import { Route, Routes } from 'react-router-dom';
 import SideNav from './components/SideNav/SideNav';
 import TopNav from './components/TopNav/TopNav';
 import ErrorReporterProvider from './components/ErrorBoundary/ErrorBoundary';
@@ -12,7 +12,6 @@ import { AppInfoProvider } from './contexts/AppInfoProvider';
 import { HeaderStatus } from './components/common/HeaderStatus';
 import { VersionSwitchButton } from './components/common/VersionSwitchButton';
 import { Loading } from './components/common/Loading';
-import { AssistantToggleButton } from './components/AssistantPanel/AssistantToggleButton';
 
 const DashboardPage = lazy(() => import('./pages/Dashboard/DashboardPage'));
 const AssetsPage = lazy(() => import('./pages/Assets/AssetsPage'));
@@ -30,15 +29,7 @@ export default function App() {
     <ErrorReporterProvider>
       <AppInfoProvider>
         <div className="h-screen flex flex-col max-w-full overflow-hidden">
-          <TopNav
-            title="AssetCare"
-            actions={
-              <div className="flex items-center gap-3">
-                <HeaderStatus />
-                <AssistantToggleButton />
-              </div>
-            }
-          />
+          <TopNav title="AssetCare" actions={<HeaderStatus />} />
           <div className="flex flex-1 min-h-0">
             <SideNav />
             <div className="flex-1 flex flex-col min-w-0">

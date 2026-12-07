@@ -12,22 +12,7 @@ import react from "@vitejs/plugin-react";
 import * as path from "path";
 import eslint from "vite-plugin-eslint2";
 import tailwindcss from "@tailwindcss/vite";
-import * as fs from "fs";
-import { makeAtAliasFallback, makeForeignBareDepResolver, makePinSingletons, SINGLETON_LIBS } from "./viteShared";
 
-// Embedded Agentix chat (`@c3/agentix-client-ui`, vendored at ../agentix-chat-ui). Wiring copied from the
-// embed-agentix-chat kit's vite.config.mts: `@/…` resolves [this app's src, then the chat library's src];
-// SINGLETON_LIBS (react, react-router, react-query, i18next, …) are pinned to this app's single physical copy;
-// bare deps imported from the library tree resolve through this app's node_modules.
-const APP_SRC = path.resolve(__dirname, "./src");
-const CLIENT_SRC = path.resolve(__dirname, "../agentix-chat-ui/src");
-const PKG_NM = path.resolve(__dirname, "node_modules");
-const CLIENT_NM = path.resolve(__dirname, "../agentix-chat-ui/node_modules");
-
-// If another dep out-hoists react-router@7's cookie@1.x, npm nests react-router's own copy; alias the bare
-// `cookie` specifier onto it and optimize that instead (see the kit's vite.config.mts).
-const RR_NESTED_COOKIE = path.resolve(PKG_NM, "react-router/node_modules/cookie");
-const cookieHoistCollision = fs.existsSync(RR_NESTED_COOKIE);
 
 // Browsers send a more-specific same-name cookie before its parent-path cookie.
 // Forward only the parent c3auth value so an invalid uiservice cookie cannot
@@ -86,9 +71,6 @@ export default defineConfig(({ command, mode }) => {
 
   return {
     plugins: [
-      makeAtAliasFallback('nexuspkg-at-alias-fallback', [APP_SRC, CLIENT_SRC]),
-      makePinSingletons('nexuspkg-pin-singletons', PKG_NM, [CLIENT_NM]),
-      makeForeignBareDepResolver('nexuspkg-foreign-bare-deps', [CLIENT_SRC], [path.join(APP_SRC, 'main.tsx')]),
       tailwindcss(),
       react(),
       // Single eslint2 instance with valid options
@@ -109,32 +91,16 @@ export default defineConfig(({ command, mode }) => {
       }),
     ],
     resolve: {
-      // `@/…` is resolved by makeAtAliasFallback above (app src first, then the chat library's src).
-      alias: [
-        { find: /^@c3\/agentix-client-ui$/, replacement: path.join(CLIENT_SRC, 'index.ts') },
-        { find: /^@c3\/agentix-client-ui\/(.*)$/, replacement: `${CLIENT_SRC}/$1` },
-        ...(cookieHoistCollision ? [{ find: /^cookie$/, replacement: RR_NESTED_COOKIE }] : []),
-        ...SINGLETON_LIBS.map((lib) => ({ find: lib, replacement: path.join(PKG_NM, lib) })),
-      ],
-      dedupe: SINGLETON_LIBS,
-    },
-    // Dep-optimizer escapes from the embed kit: react-router is exports-only and sonner's inlined CSS breaks
-    // esbuild, so both are excluded; react-router's CJS deps cookie / set-cookie-parser are force-optimized.
-    optimizeDeps: {
-      exclude: ['react-router', 'sonner'],
-      include: cookieHoistCollision
-        ? ['cookie', 'react-router > set-cookie-parser']
-        : ['react-router > cookie', 'react-router > set-cookie-parser'],
+      // `@` maps to `src/`. This template does not ship a `resources/examples/`
+      // tree, so there is no `@/shared` alias (the design-system components live
+      // under `src/components/ui` and are imported via `@/components/ui/...`).
+      alias: [{ find: "@", replacement: path.resolve(__dirname, "./src") }],
     },
     server: {
       host: true,
       allowedHosts: true,
       port: port,
       strictPort: true,
-      fs: {
-        // The vendored chat library is a sibling of this Vite root; allow serving its source and fonts.
-        allow: ['.', path.resolve(__dirname, '../agentix-chat-ui')],
-      },
       proxy: {
         "^/api": createProxyConfig(appUrl, authAuth),
         "^/remote": createProxyConfig(appUrl, authAuth),

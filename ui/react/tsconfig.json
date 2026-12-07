@@ -2,11 +2,7 @@
   "compilerOptions": {
     "target": "ESNext",
     "useDefineForClassFields": true,
-    "lib": [
-      "DOM",
-      "DOM.Iterable",
-      "ESNext"
-    ],
+    "lib": ["DOM", "DOM.Iterable", "ESNext"],
     "allowJs": false,
     "skipLibCheck": true,
     "esModuleInterop": false,
@@ -14,38 +10,16 @@
     "strict": false,
     "forceConsistentCasingInFileNames": true,
     "module": "ESNext",
-    "moduleResolution": "Bundler",
+    "moduleResolution": "Node",
     "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true,
     "jsx": "react-jsx",
-    "types": [
-      "vite/client",
-      "jest",
-      "@testing-library/jest-dom",
-      "node"
-    ],
+    "types": ["vite/client", "jest", "@testing-library/jest-dom", "node"],
     "paths": {
-      "@/*": [
-        "./src/*",
-        "../agentix-chat-ui/src/*"
-      ],
-      "@c3/agentix-client-ui": [
-        "../agentix-chat-ui/src/index.ts"
-      ],
-      "@c3/agentix-client-ui/*": [
-        "../agentix-chat-ui/src/*"
-      ]
-    },
-    "baseUrl": "."
-  },
-  "include": [
-    "src",
-    "tests"
-  ],
-  "references": [
-    {
-      "path": "./tsconfig.node.json"
+      "@/*": ["./src/*"]
     }
-  ]
+  },
+  "include": ["src", "tests"],
+  "references": [{ "path": "./tsconfig.node.json" }]
 }

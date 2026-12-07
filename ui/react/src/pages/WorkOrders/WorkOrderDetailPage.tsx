@@ -3,7 +3,7 @@
  * "Parts used" panel that attendees fill in during training step 3.
  */
 import React, { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useParams } from 'react-router-dom';
 import { api, errorMessage } from '@/api/assetCareApi';
 import { WORK_ORDER_STATUSES, type WorkOrder, type WorkOrderStatus } from '@/api/types';
 import { useAppInfo } from '@/contexts/AppInfoProvider';

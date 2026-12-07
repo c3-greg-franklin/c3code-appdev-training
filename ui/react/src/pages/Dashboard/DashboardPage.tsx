@@ -5,7 +5,7 @@
  * figures. Tiles and chart bars link to the filtered list behind them.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router-dom';
 import type { EChartsOption } from 'echarts';
 import { api, and, daysBefore, errorMessage, OPEN_FILTER, quote } from '@/api/assetCareApi';
 import type { AssetRiskScore } from '@/api/types';

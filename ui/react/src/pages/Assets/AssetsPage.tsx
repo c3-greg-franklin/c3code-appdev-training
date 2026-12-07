@@ -5,7 +5,7 @@
  * Deliberately no "days since last maintenance" column: that is the warm-up exercise of the training.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api, and, daysBefore, errorMessage, quote } from '@/api/assetCareApi';
 import type { Asset, Site } from '@/api/types';
 import { useAppInfo } from '@/contexts/AppInfoProvider';

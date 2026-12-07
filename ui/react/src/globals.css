@@ -34,14 +34,6 @@
 @import './styles/manual-tokens.css';
 
 /*
- * Embedded Agentix chat (assistant side panel): register the vendored chat library with Tailwind's scanner and
- * add the `prose` classes its Markdown rendering uses. The library's own look comes from its precompiled,
- * `.nexus-chat-embed`-scoped stylesheet; no token layer is imported here, so the app's tokens stay authoritative.
- */
-@import '@c3/agentix-client-ui/tailwind-sources.css';
-@plugin '@tailwindcss/typography';
-
-/*
   Dark mode is driven by a `.dark` class on <html> (see src/hooks/useTheme.ts),
   not the OS media query. https://tailwindcss.com/docs/dark-mode#using-a-selector
 */
@@ -169,13 +161,4 @@
     opacity: 1;
     transform: none;
   }
-}
-
-/*
- * The chat's primary fill (New chat, Send) reads the global `--accent`, which this app defines as a pale hover
- * surface. Re-scope it on the chat wrapper to the app's accent blue; the C3 tokens flip with `.dark` on their own.
- */
-.nexus-chat-embed {
-  --accent: var(--c3-style-basic-bg-accent-inverse);
-  --accent-foreground: var(--c3-style-basic-fg-inverse);
 }

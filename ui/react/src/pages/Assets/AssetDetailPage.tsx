@@ -6,7 +6,7 @@
  * can only call for their own site's assets.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useParams } from 'react-router-dom';
 import type { EChartsOption } from 'echarts';
 import { api, daysBefore, errorMessage, quote } from '@/api/assetCareApi';
 import type { Asset, AssetRiskScore, FailureEvent, SensorPoint, WorkOrder } from '@/api/types';

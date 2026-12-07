@@ -8,7 +8,7 @@
  */
 
 import React from 'react';
-import { Link, useLocation } from 'react-router';
+import { Link, useLocation } from 'react-router-dom';
 
 import { TopNavBar } from '@/components/ui/top-nav-bar';
 
