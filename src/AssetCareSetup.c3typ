@@ -1,0 +1,69 @@
+/**
+ * One-time (but safe to repeat) set-up of a fresh AssetCare workspace.
+ *
+ * The platform loads `data/` files automatically on the first deployment, which covers sites, assets, technicians,
+ * failures and the sensor series headers. Everything else needs a method call, and `run()` does all of it in order:
+ *
+ *  1. {@link #loadSensorReadings} — raw readings into the key-value store (KV types cannot be seeded from `data/`)
+ *  2. {@link #loadWorkOrders} — the CMMS CSV through the real data-integration pipeline (file inbox → source type →
+ *     transform → `WorkOrder`), the worked example of training step 2
+ *  3. {@link #normalizeSensors} — normalize the 48 series so metrics can be evaluated
+ *  4. {@link AssetRiskService#train} + {@link AssetRiskService#promote} + {@link AssetRiskService#score} when no
+ *     CHAMPION model exists yet
+ *  5. {@link #createTestUsers} — the users you preview the app with
+ *
+ * Every step checks what already exists, so running `AssetCareSetup.run()` twice is harmless. Call it from the
+ * console or ask C3 Code to run it; it takes a few minutes the first time (mostly model training).
+ */
+type AssetCareSetup {
+  /**
+   * Runs every set-up step in order and returns what was done. Idempotent.
+   *
+   * @return one human-readable line per step, for example `WorkOrder: 1122 records (loaded)`
+   */
+  run: function(): [string] js-server
+
+  /**
+   * Loads `resource/data/sensor_readings.csv` into {@link AssetSensorReading} in batches of a few thousand rows.
+   * Skips the load when the store already holds at least as many readings as the file. Uses Python/pandas because
+   * parsing 70k CSV lines is what pandas is for.
+   *
+   * @return number of readings in the store after the call
+   */
+  loadSensorReadings: function(): int py
+
+  /**
+   * Copies `resource/data/work_orders.csv` into the inbox of the `WorkOrdersFeed` {@link FileSourceCollection} and
+   * runs `process`, which parses rows as {@link SourceWorkOrder} and applies the `SourceWorkOrder-WorkOrder`
+   * transform. Waits until the 1,122 work orders have landed (or 3 minutes have passed).
+   *
+   * @return number of {@link WorkOrder} records after the call
+   */
+  loadWorkOrders: function(): int js-server
+
+  /**
+   * Runs `refreshNormalization` on every {@link AssetSensorSeries} synchronously, then checks a sample series with
+   * `isNormalized`. Needed once after the readings are loaded (and again after bulk changes to readings).
+   *
+   * @return number of series that report `isNormalized() == true`
+   */
+  normalizeSensors: function(): int js-server
+
+  /**
+   * Creates the two preview users and puts them in their AssetCare roles:
+   * `maria.lopez@example.com` (North Plant Mechanical technician → `AssetCare.Role.Technician`) and
+   * `assetcare.admin@example.com` (→ `AssetCare.Role.Admin`). Uses the platform test identity provider, which is
+   * available because the app runs in DEV mode. No passwords are set; switch user with `TestIdp.assumeUser`.
+   *
+   * @return the ids of the users that now exist
+   */
+  createTestUsers: function(): [string] js-server
+
+  /**
+   * Reports the record count of every AssetCare type plus the normalization and model state, for the README and
+   * TRAINING.md checks.
+   *
+   * @return `{ Site: 4, Asset: 60, ..., championVersion: 'asset-risk-v1' }`
+   */
+  status: function(): AssetCareSetup.Status js-server
+}

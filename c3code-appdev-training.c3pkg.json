@@ -1,0 +1,9 @@
+{
+  "author": "{{author}}",
+  "name": "c3code-appdev-training",
+  "description": "{{description}}",
+  "dependencies": {
+    "mcpServer": "8.10"
+  },
+  "version": "1.0.0"
+}

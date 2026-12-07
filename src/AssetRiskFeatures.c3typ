@@ -1,0 +1,69 @@
+/**
+ * Where the risk model's features are defined — **the one place to look when adding a feature**.
+ *
+ * The model learns from one row per equipment {@link Asset} per day. Each row has the features listed in
+ * {@link #featureNames} (defined in `AssetRiskFeatures.py`, section "FEATURES") and, for training, a label
+ * from {@link #labelBatch}. Two platform `Feature.Set`s wrap these methods so the `MlModel` can pull its own data:
+ *
+ *  - `Asset#riskFeaturesV1` → {@link #featureBatch} (inputs, "x")
+ *  - `Asset#riskLabelV1`    → {@link #labelBatch}   (target, "y")
+ *
+ * The sensor features are **evaluated through the metrics** in `metadata/SimpleMetric` and `metadata/CompoundMetric`
+ * with `Asset.evalMetrics` (one call per batch of assets over the whole date range) — there are no loops over raw
+ * readings. Asset features (`assetAgeYears`, `daysSincePreventive`) come from the asset and its work orders.
+ *
+ * Why a lambda `Feature.Set` and not one built with `Feature.fromMetric`: on this platform version a `Feature.Set`
+ * is either metric-backed or lambda-backed, and the age, maintenance and label features cannot be metrics. Keeping
+ * all six in one lambda keeps the feature list in one readable place. Training step 4 adds `partsCost90d` here.
+ */
+type AssetRiskFeatures {
+  /**
+   * Ordered names of the model's input features, exactly as the columns of `Asset#riskFeaturesV1`:
+   * `avgVibration7d`, `vibrationTrend`, `temperatureRise`, `pressureStdDev7d`, `assetAgeYears`, `daysSincePreventive`.
+   *
+   * @return the feature names in column order
+   */
+  featureNames: function(): [string] py
+
+  /**
+   * Human-readable sentence for one feature value, used for {@link AssetRiskScore#topDrivers}, for example
+   * `Vibration trend 1.8x the 30-day average`.
+   *
+   * @param feature feature name
+   * @param value   the feature value for the asset
+   * @return the sentence
+   */
+  describeFeature: function(feature: !string, value: double): string py
+
+  /**
+   * The `srcBatch` of the `Asset#riskFeaturesV1` feature set: computes one row per subject per day in
+   * `[spec.start, spec.end)` with columns `subject`, `timestamp` and the features. Days on which the asset had no
+   * sensor readings (it was down) are left out.
+   *
+   * @param subjects the assets to compute for (equipment assets; systems yield no rows)
+   * @param spec     time range to compute (`start` inclusive, `end` exclusive)
+   * @param fs       the feature set being evaluated (unused, required by the platform signature)
+   * @return the feature rows wrapped for the feature store
+   */
+  featureBatch: function(subjects: ![Asset], spec: EvalFeatureSpec, fs: Feature.Set): Feature.CustomMaterializationResult py
+
+  /**
+   * The `srcBatch` of the `Asset#riskLabelV1` feature set: one row per subject per day with `failsWithin14d` = 1
+   * when a {@link FailureEvent} of the asset falls in the 14 days after the row's day, otherwise 0. Uses the same
+   * "skip days without readings" rule as {@link #featureBatch} so x and y rows line up.
+   *
+   * @param subjects the assets to label
+   * @param spec     time range (`start` inclusive, `end` exclusive)
+   * @param fs       the feature set being evaluated (unused)
+   * @return the label rows wrapped for the feature store
+   */
+  labelBatch: function(subjects: ![Asset], spec: EvalFeatureSpec, fs: Feature.Set): Feature.CustomMaterializationResult py
+
+  /**
+   * Creates or updates the two `Feature.Set`s (`Asset#riskFeaturesV1`, `Asset#riskLabelV1`) so their column lists
+   * match {@link #featureNames}. Called by {@link AssetRiskService#train}; safe to call any time.
+   *
+   * @return the ids of the feature sets
+   */
+  ensureFeatureSets: function(): [string] py
+}
