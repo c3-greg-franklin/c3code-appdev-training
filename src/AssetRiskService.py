@@ -21,7 +21,7 @@ TOP_DRIVERS = 3
 # ---------------------------------------------------------------------------------------------------------------------
 # train
 # ---------------------------------------------------------------------------------------------------------------------
-def train(cls, notes=None):
+def train(cls, notes=None, options=None):
     from sklearn.preprocessing import StandardScaler
     from sklearn.linear_model import LogisticRegression
     from sklearn.metrics import roc_auc_score, precision_score, recall_score
@@ -34,10 +34,15 @@ def train(cls, notes=None):
     fs_y = c3.Feature.Set.forName(subjectType=c3.Asset, name="riskLabelV1", include="this", failIfMissing=True)
 
     # 1. Author the pipeline: standardize the features, then a balanced logistic regression that outputs probabilities.
+    #    TrainOptions only change the regression's regularization; no options = the base model (L2, C = 1.0).
+    regularization, penalty = _train_options(options)
+    solver = "liblinear" if penalty == "l1" else "lbfgs"
     mla = c3.MlPipeline.Authoring
     scaler = c3.MlPipe.convert(StandardScaler(), spec=c3.SklearnLikeConvertSpec(keepInputColumnIndices=True, name="scaler"))
-    classifier = c3.MlPipe.convert(LogisticRegression(class_weight="balanced", max_iter=1000),
+    classifier = c3.MlPipe.convert(LogisticRegression(class_weight="balanced", max_iter=1000, C=regularization,
+                                                      penalty=penalty, solver=solver),
                                    spec=c3.SklearnLikeConvertSpec(processFunc="predict_proba", name="classifier"))
+    algorithm = f"StandardScaler → LogisticRegression ({penalty.upper()}, C = {regularization:g}, balanced)"
     x_in, y_in = mla.var(), mla.var()
     prediction = classifier(scaler(x_in), y_in)
     pipeline = mla.pipeline(x={"features": x_in}, y={"target": y_in}, out={"prediction": prediction})
@@ -45,6 +50,7 @@ def train(cls, notes=None):
     # 2. Register the next version as a create-only MlModel on the project, wired to the two feature sets.
     version_number = _next_version_number()
     model_id = f"{MODEL_ID_PREFIX}{version_number}"
+    _remove_orphan_registration(model_id)
     model = c3.MlModel(id=model_id, name=model_id, pipeline=pipeline, project=project,
                        xFeatures={"features": fs_x}, yFeatures={"target": fs_y}).create()
     log.info("Training {} on rows {} .. {}", model_id, TRAIN_START, HOLDOUT_START)
@@ -80,9 +86,20 @@ def train(cls, notes=None):
         trainingRows=training_rows, holdoutRows=int(len(holdout)),
         auc=auc, precisionAtHigh=precision, recallAtHigh=recall,
         coefficients=coef, intercept=intercept, scalerMeans=means, scalerScales=scales,
-        trainedAt=c3.DateTime.now(), routeStatus="CANDIDATE", notes=notes,
+        trainedAt=c3.DateTime.now(), routeStatus="CANDIDATE", algorithm=algorithm, notes=notes,
     ).upsert()
     return c3.AssetRiskModelVersion.get(card.id)
+
+
+def _train_options(options):
+    """(C, penalty) from an optional AssetRiskService.TrainOptions; defaults are the base model's (1.0, 'l2')."""
+    regularization = getattr(options, "regularization", None) if options is not None else None
+    penalty = getattr(options, "penalty", None) if options is not None else None
+    regularization = float(regularization) if regularization else 1.0
+    penalty = (penalty or "l2").lower()
+    if penalty not in ("l1", "l2"):
+        raise ValueError(f"Unsupported penalty '{penalty}': use 'l1' or 'l2'.")
+    return regularization, penalty
 
 
 def _ensure_project():
@@ -96,6 +113,31 @@ def _ensure_project():
 def _next_version_number():
     cards = c3.AssetRiskModelVersion.fetch({"include": "versionNumber", "order": "descending(versionNumber)", "limit": 1}).objs
     return (cards[0].versionNumber + 1) if cards else 1
+
+
+def _remove_orphan_registration(model_id):
+    """
+    Removes a create-only MlModel left behind when an earlier train() stopped between registering the model and writing
+    its version card (for example a restarted workspace). Without a card the version number is reused, so the id would
+    clash. A model that has a card, or one registered in the last 15 minutes (another train() may be using it), is
+    never touched.
+    """
+    if c3.AssetRiskModelVersion.fetchCount({"filter": c3.Filter.eq("id", model_id)}) > 0:
+        return
+    orphan = c3.MlModel.fetch({"filter": c3.Filter.eq("id", model_id), "include": "id, meta.created"}).objs
+    if not orphan:
+        return
+    created = orphan[0].meta.created
+    created = pd.Timestamp(created.toString() if hasattr(created, "toString") else created)
+    created = created.tz_convert(None) if created.tzinfo is not None else created
+    age_minutes = (pd.Timestamp.utcnow().tz_convert(None) - created).total_seconds() / 60.0
+    if age_minutes < 15:
+        raise c3.C3Exception(f"{model_id} was registered {age_minutes:.0f} minutes ago and is probably still being "
+                             "trained by another call; try again in a few minutes")
+    for route in c3.MlModel.Route.fetch({"filter": c3.Filter.eq("model.id", model_id), "include": "id", "limit": 100}).objs:
+        route.remove()
+    orphan[0].remove()
+    c3.log().warn("Removed orphan MlModel {} left by an interrupted train()", model_id)
 
 
 def _predict(model, start, end):
@@ -128,20 +170,27 @@ def promote(cls, versionId):
     if card is None or card.model is None:
         raise ValueError(f"No model version '{versionId}'. Run AssetRiskService.train first.")
     routes = c3.MlModel.Route.fetch({"filter": c3.Filter.eq("project.id", PROJECT_ID), "include": "id, model.id, status"}).objs or []
-    champion_found = False
-    for route in routes:
-        if route.model.id == card.model.id:
-            route.updateStatus("CHAMPION")
-            champion_found = True
-        elif route.status is None or route.status.label != "RETIRED":
-            route.updateStatus("RETIRED")
-    if not champion_found:
+    target = next((r for r in routes if r.model is not None and r.model.id == card.model.id), None)
+    if target is None:
         raise ValueError(f"No deployment route found for model version '{versionId}'. Run AssetRiskService.train first.")
+    # Only the outgoing CHAMPION (and any CHALLENGER) is retired; CANDIDATE versions stay available to promote later.
+    # Retire first: the platform rejects a second CHAMPION route whose subjects overlap the current one.
+    for route in routes:
+        label = route.status.label if route.status is not None else None
+        if route.id != target.id and label in ("CHAMPION", "CHALLENGER"):
+            route.updateStatus("RETIRED")
+    target_label = target.status.label if target.status is not None else None
+    if target_label != "CHAMPION":
+        target.updateStatus("CHAMPION")
     # Mirror the route labels onto the version cards so the Model page needs a single fetch.
-    for card in c3.AssetRiskModelVersion.fetch({"include": "id, routeStatus"}).objs or []:
-        label = "CHAMPION" if card.id == versionId else "RETIRED"
-        if card.routeStatus != label:
-            c3.AssetRiskModelVersion.make({"id": card.id, "routeStatus": label}).merge()
+    labels = {}
+    for route in c3.MlModel.Route.fetch({"filter": c3.Filter.eq("project.id", PROJECT_ID), "include": "model.id, status"}).objs or []:
+        if route.model is not None and route.status is not None:
+            labels[route.model.id] = route.status.label
+    for other in c3.AssetRiskModelVersion.fetch({"include": "id, model.id, routeStatus"}).objs or []:
+        label = labels.get(other.model.id) if other.model is not None else None
+        if label and other.routeStatus != label:
+            c3.AssetRiskModelVersion.make({"id": other.id, "routeStatus": label}).merge()
     return c3.AssetRiskModelVersion.get(versionId)
 
 

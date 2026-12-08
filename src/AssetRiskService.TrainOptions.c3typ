@@ -1,0 +1,20 @@
+/**
+ * Hyperparameters for {@link AssetRiskService#train}. Every field is optional; leaving all of them out trains the base
+ * model (`asset-risk-v1`): a balanced L2 logistic regression with `C = 1.0`.
+ *
+ * The base app trains three versions from these options (see `AssetCareSetup`): v1 with the defaults, v2 with strong
+ * L2 regularization and v3 with a sparse L1 penalty, so the Model page has alternatives to compare and promote.
+ */
+type AssetRiskService.TrainOptions {
+  /**
+   * Inverse regularization strength of the logistic regression (scikit-learn `C`). Smaller values shrink the
+   * coefficients harder. Default `1.0`.
+   */
+  regularization: double
+
+  /**
+   * Regularization penalty: `l2` (default; every feature keeps a weight) or `l1` (sparse; weak features can drop to a
+   * weight of exactly 0). `l1` is fitted with the `liblinear` solver.
+   */
+  penalty: string
+}

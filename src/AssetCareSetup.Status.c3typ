@@ -25,6 +25,8 @@ type AssetCareSetup.Status {
   assetsWithCurrentScore: int
   /** Id of the model version whose route is CHAMPION, or null when no model has been trained yet. */
   championVersion: string
+  /** Ids of the CANDIDATE model versions, oldest first (expected `asset-risk-v2`, `asset-risk-v3` in the base app). */
+  candidateVersions: [string]
   /** Ids of the test users that exist. */
   testUsers: [string]
 }

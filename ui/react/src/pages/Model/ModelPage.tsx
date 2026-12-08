@@ -1,13 +1,14 @@
 /**
  * Model page: the active (CHAMPION) version with its hold-out metrics, features and coefficients, the version history
- * table and the Admin-only "Score now" button.
+ * table (with "Promote to champion" on non-champion rows for users allowed to call `AssetRiskService.promote`) and the
+ * Admin-only "Score now" button.
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import type { EChartsOption } from 'echarts';
 import { Play } from 'lucide-react';
 import { api, errorMessage } from '@/api/assetCareApi';
 import type { AssetRiskModelVersion, ScoreResult } from '@/api/types';
-import { useAppInfo } from '@/contexts/AppInfoProvider';
+import { useAppInfo } from '@/contexts/appInfoContext';
 import { PageHeader } from '@/components/ui/page-header';
 import { Container } from '@/components/ui/container';
 import { Badge } from '@/components/ui/badge';
@@ -17,8 +18,10 @@ import { MetricCard, MetricCardHeader, MetricCardLabel, MetricCardValue, MetricC
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ErrorMessage } from '@/components/common/ErrorMessage';
 import { Loading } from '@/components/common/Loading';
-import { EChart, chartPalette } from '@/components/charts/EChart';
+import { EChart } from '@/components/charts/EChart';
+import { chartPalette } from '@/lib/chartColors';
 import { formatDate, formatDateTime, formatNumber, formatPercent } from '@/lib/format';
+import { PromoteModelButton } from './PromoteModelButton';
 
 const STATUS_APPEARANCE: Record<string, 'success' | 'secondary' | 'info' | 'warning'> = {
   CHAMPION: 'success',
@@ -34,6 +37,7 @@ export default function ModelPage() {
   const [scoring, setScoring] = useState(false);
   const [scoreResult, setScoreResult] = useState<ScoreResult | null>(null);
   const [scoreError, setScoreError] = useState<string | null>(null);
+  const [promoted, setPromoted] = useState<AssetRiskModelVersion | null>(null);
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
@@ -45,6 +49,14 @@ export default function ModelPage() {
   }, [reload]);
 
   const active = useMemo(() => versions?.find((v) => v.routeStatus === 'CHAMPION') ?? versions?.[0] ?? null, [versions]);
+  const champion = useMemo(() => versions?.find((v) => v.routeStatus === 'CHAMPION') ?? null, [versions]);
+  const canPromote = Boolean(info?.user.canPromote);
+
+  const onPromoted = (version: AssetRiskModelVersion) => {
+    setPromoted(version);
+    setScoreResult(null);
+    setReload((r) => r + 1);
+  };
 
   const coefficientOption = useMemo<EChartsOption | null>(() => {
     if (!active?.coefficients) return null;
@@ -72,6 +84,7 @@ export default function ModelPage() {
     try {
       const result = await api.scoreNow();
       setScoreResult(result);
+      setPromoted(null);
       setReload((r) => r + 1);
     } catch (err: unknown) {
       setScoreError(errorMessage(err));
@@ -96,6 +109,30 @@ export default function ModelPage() {
       />
       {error && <ErrorMessage message={error} />}
       {scoreError && <ErrorMessage title="Scoring failed" message={scoreError} />}
+      {promoted && (
+        <Alert appearance="success">
+          <AlertTitle>{promoted.id} is now the champion</AlertTitle>
+          <AlertDescription>
+            <span>
+              The previous champion is retired. Asset risk scores still come from the previous run until the next
+              scoring (daily at 06:00 UTC).
+            </span>
+            {info?.user.canScore && (
+              <Button
+                className="ml-3"
+                size="sm"
+                variant="outline"
+                appearance="accent"
+                leadingIcon={<Play className="size-4" />}
+                loading={scoring}
+                onClick={scoreNow}
+              >
+                Score now with {promoted.id}
+              </Button>
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
       {scoreResult && (
         <Alert appearance="success">
           <AlertTitle>Scored {scoreResult.scoredAssets} assets with {scoreResult.modelVersion}</AlertTitle>
@@ -123,7 +160,7 @@ export default function ModelPage() {
               <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-c3-regular-body-p2">
                 <dt className="text-[var(--c3-style-basic-fg-neutral)]">Version</dt><dd>{active.id} (v{active.versionNumber})</dd>
                 <dt className="text-[var(--c3-style-basic-fg-neutral)]">Route status</dt><dd>{active.routeStatus}</dd>
-                <dt className="text-[var(--c3-style-basic-fg-neutral)]">Algorithm</dt><dd>StandardScaler, then LogisticRegression (class_weight=balanced)</dd>
+                <dt className="text-[var(--c3-style-basic-fg-neutral)]">Algorithm</dt><dd>{active.algorithm ?? 'StandardScaler → LogisticRegression (balanced)'}</dd>
                 <dt className="text-[var(--c3-style-basic-fg-neutral)]">Training rows</dt><dd>{active.trainingRows} ({formatDate(active.trainStart)} to {formatDate(active.trainEnd)})</dd>
                 <dt className="text-[var(--c3-style-basic-fg-neutral)]">Hold-out rows</dt><dd>{active.holdoutRows} ({formatDate(active.trainEnd)} to {formatDate(active.holdoutEnd)})</dd>
                 <dt className="text-[var(--c3-style-basic-fg-neutral)]">Intercept</dt><dd>{formatNumber(active.intercept, 3)}</dd>
@@ -140,6 +177,7 @@ export default function ModelPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Version</TableHead><TableHead>Status</TableHead><TableHead>AUC</TableHead><TableHead>Precision @ High</TableHead><TableHead>Recall @ High</TableHead><TableHead>Features</TableHead><TableHead>Trained</TableHead><TableHead>Last scored</TableHead><TableHead>Notes</TableHead>
+                  {canPromote && <TableHead><span className="sr-only">Actions</span></TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -153,7 +191,14 @@ export default function ModelPage() {
                     <TableCell>{(v.featureNames ?? []).length}: {(v.featureNames ?? []).join(', ')}</TableCell>
                     <TableCell>{formatDateTime(v.trainedAt)}</TableCell>
                     <TableCell>{formatDateTime(v.lastScoredAt)}</TableCell>
-                    <TableCell>{v.notes ?? ''}</TableCell>
+                    <TableCell>{v.notes ?? ''}{v.algorithm && <div className="text-c3-regular-label-l3 text-[var(--c3-style-basic-fg-neutral)]">{v.algorithm}</div>}</TableCell>
+                    {canPromote && (
+                      <TableCell className="text-right">
+                        {v.routeStatus !== 'CHAMPION' && (
+                          <PromoteModelButton version={v} champion={champion} onPromoted={onPromoted} />
+                        )}
+                      </TableCell>
+                    )}
                   </TableRow>
                 ))}
               </TableBody>

@@ -9,7 +9,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import type { EChartsOption } from 'echarts';
 import { api, and, daysBefore, errorMessage, OPEN_FILTER, quote } from '@/api/assetCareApi';
 import type { AssetRiskScore } from '@/api/types';
-import { useAppInfo } from '@/contexts/AppInfoProvider';
+import { useAppInfo } from '@/contexts/appInfoContext';
 import { PageHeader } from '@/components/ui/page-header';
 import { Container } from '@/components/ui/container';
 import { MetricCard, MetricCardHeader, MetricCardLabel, MetricCardValue, MetricCardCaption } from '@/components/ui/metric-card';
@@ -17,7 +17,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { ErrorMessage } from '@/components/common/ErrorMessage';
 import { Loading } from '@/components/common/Loading';
 import { RiskBandBadge } from '@/components/common/RiskBandBadge';
-import { BAND_COLORS, EChart } from '@/components/charts/EChart';
+import { EChart } from '@/components/charts/EChart';
+import { BAND_COLORS } from '@/lib/chartColors';
 import { formatPercent } from '@/lib/format';
 
 interface Tiles {

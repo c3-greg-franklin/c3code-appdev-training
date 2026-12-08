@@ -13,7 +13,6 @@ import type {
   AssetRiskScore,
   FailureEvent,
   FetchResult,
-  ResetStatus,
   ScoreResult,
   SensorPoint,
   Site,
@@ -82,13 +81,14 @@ export const api = {
   modelVersions: () =>
     fetchType<AssetRiskModelVersion>('AssetRiskModelVersion', {
       include:
-        'id, versionNumber, featureNames, trainStart, trainEnd, holdoutEnd, trainingRows, holdoutRows, auc, precisionAtHigh, recallAtHigh, coefficients, intercept, trainedAt, routeStatus, lastScoredAt, notes',
+        'id, versionNumber, featureNames, trainStart, trainEnd, holdoutEnd, trainingRows, holdoutRows, auc, precisionAtHigh, recallAtHigh, coefficients, intercept, trainedAt, routeStatus, lastScoredAt, algorithm, notes',
       order: 'descending(versionNumber)',
       limit: 50,
     }),
   scoreNow: () => c3Call('AssetRiskService', 'score', null, []) as Promise<ScoreResult>,
-  startReset: () => c3Call('AssetCareSetup', 'startReset', null, []) as Promise<string>,
-  resetStatus: (actionId: string) => c3Call('AssetCareSetup', 'resetStatus', null, [actionId]) as Promise<ResetStatus>,
+  /** Makes a version the CHAMPION (every other route is retired); returns the promoted version card. */
+  promoteModel: (versionId: string) =>
+    c3Call('AssetRiskService', 'promote', null, [versionId]) as Promise<AssetRiskModelVersion>,
 };
 
 /** ISO instant for `dateTime('...')` filter literals. */

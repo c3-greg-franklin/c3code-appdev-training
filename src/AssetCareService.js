@@ -34,8 +34,9 @@ function appInfo() {
   // fromRootAction=true asks about the user's own permissions, not about this method's permission to call it.
   var canScore = Authorizer.isAuthorized('AssetRiskService', 'score', null, true);
   var canTrain = Authorizer.isAuthorized('AssetRiskService', 'train', null, true);
+  var canPromote = Authorizer.isAuthorized('AssetRiskService', 'promote', null, true);
   var canChangeStatus = Authorizer.isAuthorized('WorkOrder', 'changeStatus', null, true);
-  var canReset = Authorizer.isAuthorized('AssetCareSetup', 'startReset', null, true);
+  var canReset = Authorizer.isAuthorized('AssetCareSetup', 'resetToBase', null, true);
 
   return AssetCareService.AppInfo.make({
     dataAsOf: config.configValue('dataAsOf'),
@@ -43,6 +44,7 @@ function appInfo() {
     riskBandMedium: config.configValue('riskBandMedium'),
     finalVersionUrl: config.configValue('finalVersionUrl') || '',
     versionLabel: config.configValue('versionLabel') || 'Your version',
+    baseRepoUrl: config.configValue('baseRepoUrl') || '',
     appName: 'AssetCare',
     user: AssetCareService.UserInfo.make({
       id: user.id,
@@ -54,6 +56,7 @@ function appInfo() {
       canScore: canScore,
       canChangeStatus: canChangeStatus,
       canTrain: canTrain,
+      canPromote: canPromote,
       canReset: canReset,
     }),
   });

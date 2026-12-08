@@ -13,6 +13,8 @@ type AssetCareService.AppInfo {
   finalVersionUrl: string
   /** Header badge text ({@link AssetCareConfig#versionLabel}). */
   versionLabel: string
+  /** Git repository of the training base ({@link AssetCareConfig#baseRepoUrl}), used by the restart prompt. */
+  baseRepoUrl: string
   /** Name of the C3 application (for display). */
   appName: string
   /** The signed-in user and what they may do. */

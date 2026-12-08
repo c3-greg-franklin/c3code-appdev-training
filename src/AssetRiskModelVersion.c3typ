@@ -107,6 +107,12 @@ entity type AssetRiskModelVersion {
   lastScoredAt: datetime
 
   /**
+   * Human-readable description of the fitted pipeline and its hyperparameters, for example
+   * `StandardScaler → LogisticRegression (L2, C = 1.0, balanced)`. Shown on the Model page.
+   */
+  algorithm: string
+
+  /**
    * Free text, for example what changed compared with the previous version.
    */
   notes: string

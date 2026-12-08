@@ -1,0 +1,8 @@
+{
+  "id": "assetcare-bootstrap",
+  "name": "AssetCare set-up (runs until complete)",
+  "description": "Finishes the set-up of a fresh workspace: every 5 minutes it runs AssetCareSetup.run(), which loads the sensor readings and work orders, normalizes the series, trains and scores asset-risk-v1, trains the alternative versions asset-risk-v2 and asset-risk-v3 and creates the preview users, then pauses this job once everything is in place. Safe to leave as it is.",
+  "action": { "typeName": "AssetCareSetup", "actionName": "run" },
+  "inputs": {},
+  "scheduleDef": { "cronExpression": "0 0/5 * * * ?", "timeZone": "UTC" }
+}

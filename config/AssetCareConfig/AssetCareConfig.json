@@ -3,5 +3,6 @@
   "riskBandHigh": 0.7,
   "riskBandMedium": 0.4,
   "finalVersionUrl": "",
-  "versionLabel": "Your version"
+  "versionLabel": "Your version",
+  "baseRepoUrl": "https://github.com/c3-greg-franklin/c3code-appdev-training"
 }

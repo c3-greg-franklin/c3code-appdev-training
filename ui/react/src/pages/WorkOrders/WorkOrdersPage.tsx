@@ -6,7 +6,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, and, errorMessage, OPEN_FILTER, quote } from '@/api/assetCareApi';
 import { WORK_ORDER_PRIORITIES, WORK_ORDER_STATUSES, WORK_ORDER_TYPES, type Site, type WorkOrder, type WorkOrderStatus } from '@/api/types';
-import { useAppInfo } from '@/contexts/AppInfoProvider';
+import { useAppInfo } from '@/contexts/appInfoContext';
 import { PageHeader } from '@/components/ui/page-header';
 import { Container } from '@/components/ui/container';
 import { Badge } from '@/components/ui/badge';

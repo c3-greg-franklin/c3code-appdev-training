@@ -26,7 +26,7 @@ type AssetCareConfig mixes Config, Singleton {
 
   /**
    * URL of the instructor's finished version of the app. When set, the "Switch to final version" button opens it
-   * (adding `?returnTo=<this app>`); when empty the button is disabled and reads "Final version not deployed yet".
+   * (adding `?returnTo=<this app>`); when empty the button is hidden.
    */
   finalVersionUrl: string
 
@@ -35,4 +35,10 @@ type AssetCareConfig mixes Config, Singleton {
    * `Final version`, which also turns the switch button into "Back to my version".
    */
   versionLabel: string
+
+  /**
+   * Git repository that holds the base of the training app. The "Restart app" button shows a prompt that asks C3 Code
+   * to reset the workspace to `main` of this repository.
+   */
+  baseRepoUrl: string
 }

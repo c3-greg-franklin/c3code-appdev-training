@@ -21,6 +21,8 @@ type AssetCareService.UserInfo {
   canChangeStatus: boolean
   /** True when the user may call `AssetRiskService.train` (model retraining in training step 4). */
   canTrain: boolean
-  /** True when the user may call `AssetCareSetup.startReset` (shows the "Restart app" button). */
+  /** True when the user may call {@link AssetRiskService#promote}; shows "Promote to champion" on the Model page. */
+  canPromote: boolean
+  /** True when the user may reset the app's data (`AssetCareSetup.resetToBase`); shows the "Restart app" button. */
   canReset: boolean
 }

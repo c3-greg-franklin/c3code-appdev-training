@@ -2,14 +2,18 @@
  * One-time (but safe to repeat) set-up of a fresh AssetCare workspace.
  *
  * The platform loads `data/` files automatically on the first deployment, which covers sites, assets, technicians,
- * failures and the sensor series headers. Everything else needs a method call, and `run()` does all of it in order:
+ * failures and the sensor series headers. Everything else is done by `run()`, which the seeded CronJob
+ * `assetcare-bootstrap` (`seed/CronJob/assetcare-bootstrap.json`) calls every five minutes after deployment until
+ * the app is complete, then pauses itself. So a fresh clone of the repository becomes the full app on its own,
+ * about ten minutes after the workspace starts; `run()` can also be called by hand. In order:
  *
  *  1. {@link #loadSensorReadings} — raw readings into the key-value store (KV types cannot be seeded from `data/`)
  *  2. {@link #loadWorkOrders} — the CMMS CSV through the real data-integration pipeline (file inbox → source type →
  *     transform → `WorkOrder`), the worked example of training step 2
  *  3. {@link #normalizeSensors} — normalize the 48 series so metrics can be evaluated
- *  4. {@link AssetRiskService#train} + {@link AssetRiskService#promote} + {@link AssetRiskService#score} when no
- *     CHAMPION model exists yet
+ *  4. {@link AssetRiskService#train} + {@link AssetRiskService#promote} + {@link AssetRiskService#score} for
+ *     `asset-risk-v1` when no CHAMPION model exists yet, then trains the two CANDIDATE alternatives the base app ships
+ *     with when they are missing: `asset-risk-v2` (strong L2, `C = 0.001`) and `asset-risk-v3` (sparse L1, `C = 0.002`)
  *  5. {@link #createTestUsers} — the users you preview the app with
  *
  * Every step checks what already exists, so running `AssetCareSetup.run()` twice is harmless. Call it from the
@@ -17,7 +21,9 @@
  */
 type AssetCareSetup {
   /**
-   * Runs every set-up step in order and returns what was done. Idempotent.
+   * Runs every set-up step in order and returns what was done. Idempotent and cheap when nothing is missing. Waits
+   * (up to 4 minutes) for the platform's `data/` load to finish before starting, and pauses the
+   * `assetcare-bootstrap` CronJob once everything is in place (`resume()` re-arms it).
    *
    * @return one human-readable line per step, for example `WorkOrder: 1122 records (loaded)`
    */
@@ -44,12 +50,15 @@ type AssetCareSetup {
   loadWorkOrders: function(): int js-server
 
   /**
-   * Runs `refreshNormalization` on every {@link AssetSensorSeries} synchronously, then checks a sample series with
-   * `isNormalized`. Needed once after the readings are loaded (and again after bulk changes to readings).
+   * Runs `refreshNormalization` on every {@link AssetSensorSeries} synchronously. Skipped when every series already
+   * reports `isNormalized()` unless `force` is set. Needed once after the readings are loaded (and again after bulk
+   * changes to readings).
+   *
+   * @param force re-normalize even when every series is already normalized
    *
    * @return number of series that report `isNormalized() == true`
    */
-  normalizeSensors: function(): int js-server
+  normalizeSensors: function(force: boolean): int js-server
 
   /**
    * Creates the two preview users and puts them in their AssetCare roles:
@@ -70,34 +79,18 @@ type AssetCareSetup {
   status: function(): AssetCareSetup.Status js-server
 
   /**
-   * Starts {@link #resetToBase} in the background (an `AsyncAction`) and returns its id, so the UI's
-   * "Restart app" button does not have to hold an HTTP request open for the minute the reset takes.
-   * Poll {@link #resetStatus} with the id. Admin only (the Technician role has no `AssetCareSetup` permission).
-   *
-   * @return id of the AsyncAction running the reset
-   */
-  startReset: function(): string js-server
-
-  /**
-   * State of a reset started with {@link #startReset}.
-   *
-   * @param actionId the id returned by {@link #startReset}
-   * @return `running`, `done` (with the step report) or `failed` (with the server error)
-   */
-  resetStatus: function(actionId: !string): AssetCareSetup.ResetStatus js-server
-
-  /**
-   * Puts the **data and the model** back to the base state of the training app. Code is not touched: reset the
-   * code to the training repository's base first (C3 Code Git menu), then run this.
+   * Puts the **data and the model** back to the base state of the training app. Code is not touched: the
+   * "Restart app" button in the UI shows a prompt that asks C3 Code to reset the code to the base repository
+   * ({@link AssetCareConfig#baseRepoUrl}) first and then call this method. Takes about two minutes.
    *
    *  1. Deletes every record of entity types the package declares that are not part of the base app
    *     (for example `PartUsage` from training step 1) — only types whose `.c3typ` still exists can be found.
    *  2. Deletes base records that are not in the base data files and re-loads the base data: `data/` files
    *     (sites, assets, technicians, failures, series), the 1,122 work orders (through the `SourceWorkOrder`
    *     transform) and the 69,774 sensor readings; then re-normalizes the series.
-   *  3. Removes every model version except `asset-risk-v1` (version cards, MlModels, routes) and extra
-   *     `Asset#...` feature sets, restores the base feature sets, makes v1 CHAMPION (training it again if it is
-   *     missing), deletes all risk scores and re-scores.
+   *  3. Removes every model version except the base ones `asset-risk-v1` … `v3` (version cards, MlModels, routes) and
+   *     extra `Asset#...` feature sets, restores the base feature sets, retrains any missing base version in order,
+   *     makes v1 CHAMPION and v2 / v3 CANDIDATE, deletes all risk scores and re-scores.
    *  4. Makes sure the preview users exist.
    *
    * Runtime configuration overrides (for example `finalVersionUrl` set for an environment) are left as they are.

@@ -2,17 +2,9 @@
  * Loads `AssetCareService.appInfo()` once per page load and shares it: config values (dataAsOf, risk thresholds,
  * version label / final version URL) and the signed-in user with their capabilities.
  */
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { api, errorMessage } from '@/api/assetCareApi';
-import type { AppInfo } from '@/api/types';
-
-interface AppInfoState {
-  info: AppInfo | null;
-  error: string | null;
-  loading: boolean;
-}
-
-const AppInfoContext = createContext<AppInfoState>({ info: null, error: null, loading: true });
+import { AppInfoContext, type AppInfoState } from './appInfoContext';
 
 export function AppInfoProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<AppInfoState>({ info: null, error: null, loading: true });
@@ -33,8 +25,4 @@ export function AppInfoProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return <AppInfoContext.Provider value={state}>{children}</AppInfoContext.Provider>;
-}
-
-export function useAppInfo(): AppInfoState {
-  return useContext(AppInfoContext);
 }

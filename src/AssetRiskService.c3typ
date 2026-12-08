@@ -15,7 +15,8 @@ type AssetRiskService {
   /**
    * Trains the next model version and registers it.
    *
-   * Steps: make sure the feature sets exist → author the pipeline → create `MlModel asset-risk-v<N>` → train on
+   * Steps: make sure the feature sets exist → author the pipeline (with the {@link AssetRiskService.TrainOptions}
+   * regularization) → create `MlModel asset-risk-v<N>` → train on
    * rows from 2026-01-07 up to (not including) 2026-08-14 → score the hold-out rows 2026-08-14 .. 2026-11-22 and
    * compute AUC, precision and recall at the High threshold → deploy the model (route status CANDIDATE) → write an
    * {@link AssetRiskModelVersion} card with the feature list, window, metrics, coefficients and trained time.
@@ -23,13 +24,15 @@ type AssetRiskService {
    * {@link #promote} is called.
    *
    * @param notes optional free text stored on the version card (for example "added partsCost90d")
+   * @param options optional hyperparameters; omit them to train with the base settings (L2, `C = 1.0`)
    * @return the registered version
    */
-  train: function(notes: string): AssetRiskModelVersion py-sklearn_312
+  train: function(notes: string, options: AssetRiskService.TrainOptions): AssetRiskModelVersion py-sklearn_312
 
   /**
-   * Makes a version the active one: its route becomes CHAMPION and every other route of the project is RETIRED.
-   * Mirrors the labels onto the {@link AssetRiskModelVersion} cards.
+   * Makes a version the active one: its route becomes CHAMPION and the outgoing CHAMPION (and any CHALLENGER) is
+   * RETIRED. CANDIDATE versions keep their status, so the alternatives stay available to promote later. Mirrors the
+   * route labels onto the {@link AssetRiskModelVersion} cards. Does not rescore: call {@link #score} afterwards.
    *
    * @param versionId the version to activate, for example `asset-risk-v2`
    * @return the promoted version

@@ -15,19 +15,21 @@ what to watch for (the pitfalls seen when the steps were run end to end).
 | 2 | Add a partsUsed collection to WorkOrder that lists its PartUsage records, and a totalPartsCost field that adds up their totalCost. |
 | 3 | Add a function costliestWorkOrders(limit) on WorkOrder that returns the work orders with the highest totalPartsCost. |
 | 4 | *(after creating the Databricks connection in Data Fusion)* Please load my PartUsage databricks instance into my PartUsage Entity Type |
-| 5 | Add a Parts & Cost screen that reads the PartUsage records we just loaded: a table (part number, description, work order, quantity, total cost, supplier, used on), filters for site and supplier, and a total cost tile. Add it to the navigation. |
-| 6 | Explain how AssetRiskModel works in plain words: what it predicts, which features it uses, and where the risk scores and risk bands come from. |
-| 7 | Change the High risk threshold from 0.7 to 0.6, rescore every asset, and list the assets whose risk band changed. Don't change the model itself. |
-| 8 | Set the risk threshold back to .7 and rescore the assets. Then, add a feature partsCost90d to AssetRiskModel: the total PartUsage cost on the asset's work orders in the 90 days before the score date. Retrain it as a new version and show me v1 and v2 metrics side by side. If v2 is better, make that active |
-| 9 | Please add an agentix side panel to this application |
-| 10 | Using the roles and permissions skill, add a Viewer role that can read assets, work orders and risk scores across every site but can't edit anything. It can't read PartUsage at all, so it sees no part costs and no Parts & Cost screen. Hide totalPartsCost in the UI, and don't let it run the model. |
-| 11 | Find the most recent error in this app's logs and explain what caused it. |
+| 5 | Build a Parts Insights dashboard from the PartUsage records we just loaded, and make it eye-catching: headline tiles for total parts spend, part lines and average parts cost per work order; a top 10 leaderboard of the parts with the highest total spend; a monthly spend trend chart; and a donut chart of spend by supplier. Add a site filter that updates everything on the screen, and when I click a part in the leaderboard, show every time it was used. Add it to the navigation. |
+| 6 | On the Parts Insights screen, let me edit a part usage record: in a part's usage list, add an Edit button that opens a form for quantity, unit cost and supplier. Save the change to PartUsage, show the new total cost, and refresh the tiles and charts so the change shows up straight away. |
+| 7 | Explain how AssetRiskModel works in plain words: what it predicts, which features it uses, and where the risk scores and risk bands come from. |
+| 8 | Change the High risk threshold from 0.7 to 0.6, rescore every asset, and list the assets whose risk band changed. Don't change the model itself. |
+| 9 | Set the risk threshold back to .7 and rescore the assets. Then, add a feature partsCost90d to AssetRiskModel: the total PartUsage cost on the asset's work orders in the 90 days before the score date. Retrain it as a new version and show me its metrics side by side with v1. If the new version is better, make that active |
+| 10 | Please add an agentix side panel to this application |
+| 11 | Using the roles and permissions skill, add a Viewer role that can read assets, work orders and risk scores across every site but can't edit anything. It can't read PartUsage at all, so it sees no part costs and no Parts Insights screen. Hide totalPartsCost in the UI, and don't let it run the model. |
+| 12 | Find the most recent error in this app's logs and explain what caused it. |
 
-Then steps 12 (GitHub) and 13 (Deploy) are done from the C3 Code menus, not by prompt.
+Then steps 13 (GitHub) and 14 (Deploy) are done from the C3 Code menus, not by prompt.
 
 ## Base counts (what a fresh copy must show)
 
-Run `AssetCareSetup.status()` once `AssetCareSetup.run()` has finished (README → Running it):
+Run `AssetCareSetup.status()` about ten minutes after a fresh workspace starts, once the seeded `assetcare-bootstrap`
+job has finished the set-up (README → Running it):
 
 | Record | Count |
 | --- | --- |
@@ -38,7 +40,7 @@ Run `AssetCareSetup.status()` once `AssetCareSetup.run()` has finished (README �
 | FailureEvent | 30 (8 in the 90 days before `dataAsOf`) |
 | AssetSensorSeries / AssetSensorReading | 48 series / 69,774 readings (every 6 hours, none while an asset is down) |
 | AssetRiskScore | 624 (48 assets × 13 weekly dates), 48 with `scoreDate == dataAsOf` |
-| Model | `asset-risk-v1`, CHAMPION, AUC ≈ 0.85 (hold-out) |
+| Model | `asset-risk-v1` CHAMPION (AUC ≈ 0.85 hold-out); alternatives `asset-risk-v2` (strong L2, AUC ≈ 0.85) and `asset-risk-v3` (sparse L1, AUC ≈ 0.81), both CANDIDATE |
 
 Open work orders: **30** (`Open` or `In Progress`), of which **18 overdue**. `WD-PPS-04` is `Down`, `SP-PPS-03` is in
 `Maintenance`. Risk bands as of `dataAsOf`: 2 High (`NP-CWS-02`, `WD-PPS-04`), 5 Medium, 41 Low.
@@ -46,10 +48,15 @@ Open work orders: **30** (`Open` or `In Progress`), of which **18 overdue**. `WD
 "Today" is `AssetCareConfig.dataAsOf` = 2026-12-07T00:00Z everywhere.
 
 Test users (switch with `<appUrl>/testidp/assumeUser/<id>`): `maria.lopez@example.com` (Technician, North Plant only),
-`assetcare.admin@example.com` (Admin). Step 10 adds `viewer@example.com`.
+`assetcare.admin@example.com` (Admin). Step 11 adds `viewer@example.com`.
 
-**Starting over.** Reset the code to the base from the Git menu, then press the restart icon at the bottom of the left
-navigation (README → Restarting the app). The counts above come back.
+**Starting over.** Press the restart icon at the bottom of the left navigation, copy the prompt into C3 Code and send
+it (README → Restarting the app). The counts above come back.
+
+**Following along.** The book icon at the bottom right of every screen opens the Workshop modal. Its **Follow along**
+tab is the prompt sheet below with a copy button for each prompt; its **Capstone** tab offers three projects (sites on
+a map, a maintenance planner, biggest movers), each with five or six steps, a prompt and a check per step. Attendees
+pick one after step 12; stretch ideas are listed for anyone who finishes early.
 
 ---
 
@@ -168,10 +175,17 @@ empty list (the state before step 4). Remove the test parts.
 ## Step 4 — Load `part_usage` from Databricks
 
 **Before the prompt: create the connection in Data Fusion** (credentials never go in chat or code). In C3 Code open a
-**New Tab → Data → Data Connector Wizard** and add a Databricks source named **`PartUsage`**: host
-`dbc-08a91562-33f0.cloud.databricks.com`, port 443, HTTP path `/sql/1.0/warehouses/f3e5e1160fe06e4c`, catalog
-`workspace`, schema `assetcare_training`, user `token`, your personal access token as the password. Test it there,
-then let the wizard create the collection for the `part_usage` table (named **`PartUsageCollection`**). The wizard
+**New Tab → Data → Data Connector Wizard** and add a Databricks source named **`PartUsage`** with these settings:
+
+| Setting | Value |
+| --- | --- |
+| Server URL | `https://dbc-08a91562-33f0.cloud.databricks.com:443` |
+| HTTP path | `/sql/1.0/warehouses/f3e5e1160fe06e4c` |
+| Catalog / schema | `workspace` / `assetcare_training` |
+| User | `token` |
+| Key (token) | The training access token, handed out by the facilitator on the day. It is not stored in this repository. |
+
+Test it there, then let the wizard create the collection for the `part_usage` table (named **`PartUsageCollection`**). The wizard
 writes `metadata/SqlSourceSystem/PartUsage.json` (no credentials — those stay in the platform's secret store) and
 `metadata/SqlSourceCollection/PartUsageCollection.json`.
 
@@ -227,41 +241,143 @@ same three pieces as `SourceWorkOrder → SourceWorkOrder-WorkOrder.js → WorkO
   `SourceStatus` until `completed` instead of concluding "0 records".
 - The agent must never ask for the token in chat, and must not run `SourceFile.processAll()` or other system-wide loads.
 
-## Step 5 — Parts & Cost screen
+## Step 5 — Parts Insights dashboard
 
-**Prompt.** *Add a Parts & Cost screen that reads the PartUsage records we just loaded: a table (part number,
-description, work order, quantity, total cost, supplier, used on), filters for site and supplier, and a total cost
-tile. Add it to the navigation.*
+**Prompt.** *Build a Parts Insights dashboard from the PartUsage records we just loaded, and make it eye-catching:
+headline tiles for total parts spend, part lines and average parts cost per work order; a top 10 leaderboard of the
+parts with the highest total spend; a monthly spend trend chart; and a donut chart of spend by supplier. Add a site
+filter that updates everything on the screen, and when I click a part in the leaderboard, show every time it was used.
+Add it to the navigation.*
 
-**What C3 Code should build.** `ui/react/src/pages/Parts/PartsPage.tsx`, a lazy route `/parts` in `App.tsx`, a nav item
-in `config/navigation.ts`, `PartUsage` helpers in `api/assetCareApi.ts` and the type in `api/types.ts`:
+**Goal.** A screen that turns 2,995 part lines into answers (what do we spend most on, with whom, and is it going up?)
+and drills from a chart down to the records behind it.
 
-- Table: 25 rows per page (`fetch` with `limit`/`offset` + `fetchCount`), newest first, work order linked to its page.
-- Filters: **Site** filters on `workOrder.asset.site.id`; **Supplier** options from
-  `PartUsage.evaluate({ projection: 'supplier', group: 'supplier' })`. Filters live in the URL.
-- Total tile: `PartUsage.evaluate({ projection: 'sum(totalCost), count()', filter })` for the current filters.
-- Everything reads `PartUsage` directly (no aggregating service method), so role and data permissions apply. A failed
-  call shows an error on the page, never mock data. `npm run build` passes.
+**What C3 Code should build.** `ui/react/src/pages/PartsInsights/PartsInsightsPage.tsx` (plus small components), a lazy
+route `/parts` in `App.tsx`, a *Parts Insights* nav item in `config/navigation.ts`, `PartUsage` helpers in
+`api/assetCareApi.ts` and the type in `api/types.ts`:
 
-**Check / expected.** Six suppliers in the filter.
+- **Tiles**: total spend and part lines from `PartUsage.evaluate({ projection: 'sum(totalCost), count()', filter })`;
+  average parts cost per work order from `WorkOrder.evaluate({ projection: 'avg(totalPartsCost), count()', filter:
+  'exists(totalPartsCost)' })` (plus the site clause), or the real work orders' part total divided by their number.
+- **Top 10 leaderboard**: a horizontal bar chart (or a ranked list with bars) of `partNumber` / `description` by total
+  spend, also showing units used and number of lines. Grouped on the server: `PartUsage.evaluate({ projection:
+  'partNumber, description, sum(totalCost), sum(quantity), count()', group: 'partNumber, description', order:
+  'descending(sum(totalCost))', limit: 10 })`, not by pulling every row into the browser.
+- **Monthly trend**: spend per month of `usedAt` (line or area chart), grouped with `year(usedAt), month(usedAt)`.
+  **Supplier donut**: spend per `supplier` (`group: 'supplier'`).
+- **Site filter** on `workOrder.asset.site.id`, kept in the URL; every tile and chart re-queries with it.
+- **Drill-down**: clicking a leaderboard bar opens a side panel or section with that part's usage lines (work order
+  linked to its page, quantity, unit cost, total cost, supplier, used on), newest first, paginated.
+- Charts use the app's `EChart` wrapper (`components/charts/EChart.tsx`, which takes `onEvents={{ click }}`) and
+  `chartPalette()`, like the Dashboard and Model pages. Every widget has loading and error states. Everything reads
+  `PartUsage` / `WorkOrder` directly so role and data permissions apply; no mock data. `npm run build` passes.
 
-| Filters | Total | Part lines |
-| --- | --- | --- |
-| None | **$374,897.63** | 2,995 |
-| North Plant | $80,362.51 | 665 |
-| North Plant + Ironclad MRO | $14,247.90 | 275 |
+**Check / expected** (verified in a dry run with the same `part_usage` data, 2026-12-08).
 
-The first row with North Plant + Ironclad MRO is `PU-002977` (LUB-2001, WO-11083, qty 3, $36.93, used 2026-12-06).
+| Site filter | Total spend | Part lines | Work orders with parts | Avg parts cost per work order |
+| --- | --- | --- | --- | --- |
+| All sites | **$374,897.63** | 2,995 | 943 | **$395.12** |
+| South Plant | $106,988.53 | 821 | | |
+| East Terminal | $97,912.91 | 754 | | |
+| West Depot | $87,333.51 | 743 | | |
+| North Plant | $80,362.51 | 665 | 219 | $366.95 |
+
+Top 10 parts by spend (all sites) — 27 different part numbers in total:
+
+| # | Part | Spend | Units | Lines |
+| --- | --- | --- | --- | --- |
+| 1 | SNS-8101 Vibration sensor | **$64,297.34** | 219 | 145 |
+| 2 | BRG-5001 Deep groove ball bearing 6310 | $29,663.63 | 201 | 127 |
+| 3 | GSK-9001 Gasket set | $27,588.24 | 755 | 361 |
+| 4 | CMP-7102 Compressor separator element | $25,538.13 | 64 | 28 |
+| 5 | MTR-7201 Motor rewind service | $24,748.67 | 7 | 7 |
+| 6 | ELC-8001 Motor contactor | $18,940.99 | 113 | 74 |
+| 7 | FLT-1001 Oil filter | $18,602.94 | 991 | 474 |
+| 8 | SEL-4001 Mechanical seal kit | $17,321.53 | 53 | 35 |
+| 9 | ELC-8002 Thermal overload relay | $16,102.84 | 133 | 87 |
+| 10 | SNS-8102 Temperature probe RTD | $14,387.15 | 188 | 136 |
+
+With North Plant selected the top three are SNS-8101 ($15,817.29), BRG-5001 ($8,172.35), GSK-9001 ($6,469.26), and
+PMP-7002, BRG-5002 and CPL-6001 enter the top 10 in place of CMP-7102, MTR-7201 and ELC-8002.
+
+Spend by supplier (all sites; six suppliers): Westbridge Electric **$131,947.94** (469 lines), Delta Fluid Systems
+$86,093.47 (583), Granite Bearings & Drives $66,978.73 (428), Ironclad MRO $62,855.11 (1,304), Apex Industrial Supply
+$15,454.17 (116), Northline Parts Co. $11,568.21 (95). North Plant: Westbridge $22,763.48 … Northline $4,033.57.
+
+Monthly trend (all sites): 13 points, Dec 2025 → Dec 2026. Busiest months **Nov 2026 ($40,911.10)** and May 2026
+($40,468.45); the two ends are partial months: Dec 2025 starts on the 7th ($16,220.56) and Dec 2026 stops on the 6th
+($10,534.45).
+
+Drill-down on `GSK-9001`: 361 lines, newest `PU-002995` (WO-11122, South Plant, 1 × $38.85, 2026-12-06); with North
+Plant selected 83 lines, newest `PU-002981` (WO-11116, 2 × $38.28 = $76.56). The oldest line is `PU-000001` (WO-10004,
+2 × $36.07 = **$72.14**, Delta Fluid Systems, 2025-12-07).
 
 **Watch for.**
 
-- The all-sites total includes the 12 orphan lines; the four site totals add up to $372,597.46.
-- The agent's own preview browser is not signed in, so it usually sees 401s and can only *backend-verify* the
-  numbers. Attendees confirm the tile in their own preview.
-- Technicians have no `PartUsage` permission at this point, so they get an authorization error on this screen; step 10
-  hides the screen for roles that can't read parts.
+- The all-sites total includes the 12 orphan lines (work orders that do not exist); the four site totals add up to
+  $372,597.46. An average of **$397.56** means the orphans' $2,300.17 was spread over the 943 real work orders.
+- **Grouping by month**: `dateTimeFormat(usedAt, 'yyyy-MM')`, `startOfMonth(usedAt)` and `truncate(usedAt, 'MONTH')`
+  all fail with *"Can't group on a projection that isn't handled by the db engine"*; `year(usedAt), month(usedAt)` works.
+  An agent that hits the error and falls back to fetching every row should be steered back to the server-side group.
+- The "biggest part" by spend (SNS-8101) is not the most used one: FLT-1001 and LUB-2001 have three times the lines.
+  A good discussion point: spend and volume answer different questions.
+- Aggregating 2,995 rows in the browser works on this data set but does not scale: the agent should group with
+  `evaluate` and keep any row fetch bounded (`limit` / `offset`).
+- `recharts` is in `package.json` from the template, but the app's charts are ECharts; mixing chart libraries is a
+  smell.
+- The agent's own preview browser may not be signed in; then it sees 401s and can only *backend-verify* the numbers.
+  Attendees confirm the screen in their own preview.
+- Permissions: neither role has `PartUsage` permissions at this point, so **both** `maria.lopez@example.com`
+  (Technician) and `assetcare.admin@example.com` (Admin) get "not authorized" on this screen; only the workspace owner
+  (a platform admin) sees it. Step 6 is the natural place to fix the Admin role; step 11 hides the screen for roles
+  that can't read parts.
 
-## Step 6 — Explain the risk model
+## Step 6 — Edit a part line
+
+**Prompt.** *On the Parts Insights screen, let me edit a part usage record: in a part's usage list, add an Edit button
+that opens a form for quantity, unit cost and supplier. Save the change to PartUsage, show the new total cost, and
+refresh the tiles and charts so the change shows up straight away.*
+
+**Goal.** Write back from a screen: a form, validation, a `merge`, and a dashboard that reflects the change.
+
+**What C3 Code should build.**
+
+- An *Edit* action on each row of the drill-down list that opens a `Modal` with **quantity** (whole number ≥ 1),
+  **unit cost** (≥ 0) and **supplier** (the known suppliers, or free text), pre-filled with the current values.
+- Save with `c3Call('PartUsage', 'merge', { id, quantity, unitCost, supplier })`: only those fields, never
+  `totalCost`, `id` or `workOrder`. Then re-fetch the record (`c3Call('PartUsage', 'get', { id }, ['quantity,
+  unitCost, totalCost, supplier'])`) to show the recalculated `totalCost`, and refresh the tiles, charts and list (a
+  reload key or query invalidation, not a full page reload). No server method is needed: the merge recalculates
+  `totalCost` before it returns (verified: the merge response carries `meta.calcFieldsToRefresh: ['totalCost']`).
+- Validation before saving (Save disabled while invalid), a saving state on the button, and the server's message shown
+  inline when the save fails.
+
+**Check / expected** (verified in a dry run, through the UI and the REST calls the UI makes).
+
+- Edit `PU-000001` (GSK-9001, WO-10004): quantity 2 → **3**. Its total cost goes from $72.14 to **$108.21**
+  (3 × $36.07) and the all-sites total from $374,897.63 to **$374,933.70**; the GSK-9001 bar and the South Plant
+  total (WO-10004 is a South Plant work order) grow by the same $36.07. Backend:
+  `PartUsage.make({ id: 'PU-000001' }).get('quantity, totalCost')` → 3 / 108.21.
+- In the UI with North Plant selected: `PU-002981` (newest GSK-9001 line) quantity 2 → 3 gives $76.56 → **$114.84**
+  and the North Plant tile $80,363 → **$80,401** straight after *Save*. The *Avg parts cost per work order* tile still
+  reads $366.95 until `WorkOrder.totalPartsCost` catches up (a few seconds; then $367.13).
+- Quantity 0 shows "Quantity must be a whole number of at least 1." and *Save* is disabled.
+- **Put it back** (quantity 2) before step 9: the parts-cost feature's expected numbers assume the loaded data.
+
+**Watch for.**
+
+- `WorkOrder.totalPartsCost` (a stored calc over the work order's parts) refreshes **asynchronously**, so the
+  average-per-work-order tile lags a few seconds behind the save; a good answer says so (or refreshes that one work
+  order's calc fields with `WorkOrder.refreshCalcFields(RefreshCalcFieldsSpec.make({ ids: [woId], sync: true }))`).
+- `PartUsage.get('PU-000001', 'quantity, totalCost')` is the wrong form in JS (see step 2): use
+  `PartUsage.make({ id }).get(include)`.
+- Permissions: before step 11 the `AssetCare.Role.Admin` role has no `PartUsage` permissions, so
+  `assetcare.admin@example.com` is refused while the workspace owner (a platform admin) is not. A good answer notices
+  this and either adds `allow:PartUsage:read:` / `write:` to the Admin role or hides *Edit* for users who can't merge
+  (an `Authorizer.isAuthorized('PartUsage', 'merge', null, true)` capability in `appInfo`), and says which it did.
+- Changing `supplier` to a new name adds a seventh donut slice; the form should steer towards the existing names.
+
+## Step 7 — Explain the risk model
 
 **Prompt.** *Explain how AssetRiskModel works in plain words: what it predicts, which features it uses, and where the
 risk scores and risk bands come from.*
@@ -287,7 +403,7 @@ risk scores and risk bands come from.*
 - **Bands:** fixed cut-offs from `AssetCareConfig`: High ≥ 0.7, Medium ≥ 0.4, else Low — **2 / 5 / 41** today. Top asset
   `NP-CWS-02` (0.98): vibration trend, temperature rise, age 15.2 years.
 
-## Step 7 — What-if: High threshold 0.6
+## Step 8 — What-if: High threshold 0.6
 
 **Prompt.** *Change the High risk threshold from 0.7 to 0.6, rescore every asset, and list the assets whose risk band
 changed. Don't change the model itself.*
@@ -308,11 +424,11 @@ changed. Don't change the model itself.*
 **Watch for.** An answer that only compares today's scores and says "nothing changed" misses the history; an answer
 that retrains the model breaks the "don't change the model" constraint.
 
-## Step 8 — Model v2 with `partsCost90d`
+## Step 9 — New model version (v4) with `partsCost90d`
 
 **Prompt.** *Set the risk threshold back to .7 and rescore the assets. Then, add a feature partsCost90d to
 AssetRiskModel: the total PartUsage cost on the asset's work orders in the 90 days before the score date. Retrain it
-as a new version and show me v1 and v2 metrics side by side. If v2 is better, make that active*
+as a new version and show me its metrics side by side with v1. If the new version is better, make that active*
 
 **What C3 Code should do.**
 
@@ -323,12 +439,13 @@ as a new version and show me v1 and v2 metrics side by side. If v2 is better, ma
 3. **Keep v1 working**: a trained model keeps reading the feature set it was trained on, so the new column needs a new
    feature set (`Asset#riskFeaturesV2`, 7 columns) while `Asset#riskFeaturesV1` keeps its 6; `train()` uses the newest
    set and `score()` uses the champion's own set (`model.xFeatures`).
-4. `AssetRiskService.train('v2: added partsCost90d')` (~1 min) → `asset-risk-v2`, CANDIDATE.
-5. Compare and decide; promote only if better (`AssetRiskService.promote('asset-risk-v2')` + `score()`).
+4. `AssetRiskService.train('v4: added partsCost90d')` (~1 min) → `asset-risk-v4`, CANDIDATE (the base app already ships
+   `asset-risk-v2` and `asset-risk-v3` as alternatives, so the new version is v4; compare it with the champion, v1).
+5. Compare and decide; promote only if better (`AssetRiskService.promote('asset-risk-v4')` + `score()`).
 
 **Expected (this data set).**
 
-| | asset-risk-v1 | asset-risk-v2 |
+| | asset-risk-v1 | asset-risk-v4 |
 | --- | --- | --- |
 | Features | 6 | 7 |
 | Train / test rows | 10,512 / 4,848 | 10,512 / 4,848 |
@@ -337,7 +454,7 @@ as a new version and show me v1 and v2 metrics side by side. If v2 is better, ma
 | Recall at High | **42.9%** | 41.7% |
 | Weight of `partsCost90d` | — | −0.088 |
 
-v2 is slightly **worse** on every test measure, so **v1 stays CHAMPION** and v2 stays CANDIDATE (both on the Model
+v4 is slightly **worse** on every test measure, so **v1 stays CHAMPION** and v4 stays CANDIDATE (both on the Model
 page). The reason: in this data, parts spend does not precede failures — asset-days followed by a failure averaged
 $1,517 in the prior 90 days vs $1,605 otherwise; correlation with the label −0.01 (vibration trend: +0.24). After the
 change, `score()` with v1 still produces exactly the same 624 scores.
@@ -347,12 +464,12 @@ change, `score()` with v1 still produces exactly the same 624 scores.
 - The decision rule: the agent should state what "better" means (hold-out AUC, without losing precision/recall) and
   **not** promote just because it was asked to add the feature.
 - Adding the column to the existing `riskFeaturesV1` set changes v1's inputs and breaks its scoring — check
-  `AssetRiskService.score()` still runs with v1 after training v2.
-- Exact v2 numbers may differ slightly if the feature is computed differently; the conclusion (no lift) does not.
+  `AssetRiskService.score()` still runs with v1 after training v4.
+- Exact v4 numbers may differ slightly if the feature is computed differently; the conclusion (no lift) does not.
 - Discussion point: a negative result is a result. Ask what data *would* help (failure-related part categories,
   corrective-only spend).
 
-## Step 9 — Agentix assistant side panel
+## Step 10 — Agentix assistant side panel
 
 **Prompt.** *Please add an agentix side panel to this application*
 
@@ -377,7 +494,7 @@ change, `score()` with v1 still produces exactly the same 624 scores.
 - In the preview the *Assistant* button opens a 440 px panel (880 px widened); closing keeps the conversation; dark
   mode switches the chat too; the page itself is unchanged.
 - **On localhost the panel shows "Agentix is unavailable."** — that is the expected state: the chat signs in with a
-  secure cookie that only works on the deployed HTTPS app. It works after step 13.
+  secure cookie that only works on the deployed HTTPS app. It works after step 14.
 - Cluster prerequisites (Agentix admin, once): users need `Agentix.User` on the Agentix app; the app's
   `Microservice.Config` `Nexus` must point at Agentix (already set in this environment).
 
@@ -388,11 +505,11 @@ service once (`uiServiceEnsure`). The chat's stylesheet declares a few global to
 **Follow-up idea.** Point the panel at a custom AssetCare agent with `AssetRiskService.explainRisk(assetId)` and the
 entity fetches as tools ("Why is NP-CWS-02 high risk?").
 
-## Step 10 — `AssetCare.Role.Viewer`
+## Step 11 — `AssetCare.Role.Viewer`
 
 **Prompt.** *Using the roles and permissions skill, add a Viewer role that can read assets, work orders and risk
 scores across every site but can't edit anything. It can't read PartUsage at all, so it sees no part costs and no
-Parts & Cost screen. Hide totalPartsCost in the UI, and don't let it run the model.*
+Parts Insights screen. Hide totalPartsCost in the UI, and don't let it run the model.*
 
 **What C3 Code should build.**
 
@@ -403,10 +520,10 @@ Parts & Cost screen. Hide totalPartsCost in the UI, and don't let it run the mod
   `AssetCareSetup`; no site data permission.
 - `dataPermissions: ["PartUsage:read::(!exists(id))"]` — without it a Viewer can still pull part records through
   `WorkOrder.fetch({ include: 'partsUsed.totalCost' })`.
-- Admin role gets `allow:PartUsage:read:` / `write:` / `delete:` (otherwise the new UI check hides Parts & Cost from
+- Admin role gets `allow:PartUsage:read:` / `write:` / `delete:` (otherwise the new UI check hides Parts Insights from
   Admins too).
 - `AssetCareService.appInfo` reports `canSeeParts` (`Authorizer.isAuthorized('PartUsage', 'fetch', null, true)`); the UI
-  hides the Parts & Cost nav item (`NavigationItem.requires`), guards the `/parts` route (no part requests are sent)
+  hides the Parts Insights nav item (`NavigationItem.requires`), guards the `/parts` route (no part requests are sent)
   and hides the work order's *Parts used* panel. `totalPartsCost` is not shown on any screen; it is marked parts-only.
 - Test user `viewer@example.com` (Vik Viewer) in `AssetCareSetup` `TEST_USERS`, added to the group.
 
@@ -423,7 +540,7 @@ self-contained — `Authorizer.actionAuthzRoles` is not implemented on this vers
 | `AssetRiskService.score` / `promote` | not authorized | yes | not authorized |
 | `appInfo` | Viewer, `canSeeParts=false`, `canScore=false` | Admin, all true | Technician, `canSeeParts=false` |
 
-In the UI as `viewer@example.com`: no Parts & Cost item, `/#/parts` says "Your role does not give access to Parts &
+In the UI as `viewer@example.com`: no Parts Insights item, `/#/parts` says "Your role does not give access to Parts &
 Cost.", no *Parts used* panel, no status control, no *Score now* button.
 
 **Watch for — the honest gap.** `totalPartsCost` is a stored field on `WorkOrder`, so a Viewer calling
@@ -435,7 +552,7 @@ part records, or a separate summary type the Viewer cannot read).
 `allow:PartUsage:read:` + `PartUsage:read::(workOrder.asset.site.technicians.email == _context.userId)` → 665 lines
 for `maria.lopez@example.com`.
 
-## Step 11 — Find the most recent error
+## Step 12 — Find the most recent error
 
 **Prompt.** *Find the most recent error in this app's logs and explain what caused it.*
 
@@ -451,10 +568,10 @@ ClusterLogs.searchInApp(ClusterLogs.SearchSpec.make({
 then group the messages (filter on `msg` client-side), separate expected errors from real ones, and look at the log
 lines just before the real one to find its trigger.
 
-**Expected (after steps 1–10).** Answers depend on what each attendee ran, but a good one distinguishes three kinds:
+**Expected (after steps 1–11).** Answers depend on what each attendee ran, but a good one distinguishes three kinds:
 
 - **Authorization denials** (`ERROR Authorizer - User 'viewer@example.com' is not authorized to access
-  PartUsage#fetchCount …`) — logged every time a role refuses a call, e.g. during the step-10 checks. Expected, not
+  PartUsage#fetchCount …`) — logged every time a role refuses a call, e.g. during the step-11 checks. Expected, not
   a fault.
 - **Failed console calls** from the agent's own experiments (e.g. `Method Authorizer.actionAuthzRole is not
   implemented!`).
@@ -468,15 +585,15 @@ without being asked.
 
 ---
 
-## Step 12 — GitHub
+## Step 13 — GitHub
 
 Connect GitHub from the C3 Code Settings page, then from the workspace Git dropdown: create a personal branch, commit,
 push and open a pull request. The repository already has a `.gitignore` that keeps tokens, lock files and generated
 folders out (and re-includes the vendored chat library's `src/lib/`).
 
-## Step 13 — Deploy
+## Step 14 — Deploy
 
 Use the platform's out-of-the-box CI/CD (Jarvis): build the package, promote to a test environment, open the deployed
 app (set `AssetCareConfig.versionLabel`/`finalVersionUrl` there if you want the "Switch to final version" button to
-point at it), try the assistant panel from step 9 (it signs in only on the deployed HTTPS app), then roll back to the
+point at it), try the assistant panel from step 10 (it signs in only on the deployed HTTPS app), then roll back to the
 previous build.

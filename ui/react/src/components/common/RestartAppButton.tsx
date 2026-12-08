@@ -1,15 +1,13 @@
 /**
- * Small icon button at the bottom of the left navigation that puts the app's data and model back to the base state
- * of the training (`AssetCareSetup.startReset` → `resetToBase`). Opens a confirmation modal first; while the reset
- * runs (about two minutes) the modal shows progress, and the page reloads when it is done.
+ * Small icon button at the bottom of the left navigation. It opens a modal with a ready-made prompt that the attendee
+ * copies into C3 Code to put the workspace back to the training base: C3 Code resets the code to `main` of the base
+ * repository ({@link AppInfo.baseRepoUrl}) and then runs `AssetCareSetup.resetToBase()` to restore the data and model.
  *
- * Only shown to users who may call `AssetCareSetup.startReset` (Admin / workspace owner); the server enforces it too.
- * It resets data, not code: the modal tells the attendee to reset their code from the Git menu first.
+ * The app itself changes nothing: a running app cannot rewrite the workspace's code, so the reset is done by C3 Code.
  */
-import React, { useEffect, useState } from "react";
-import { RotateCcw } from "lucide-react";
-import { api, errorMessage } from "@/api/assetCareApi";
-import { useAppInfo } from "@/contexts/AppInfoProvider";
+import React, { useMemo, useState } from "react";
+import { Check, Copy, RotateCcw } from "lucide-react";
+import { useAppInfo } from "@/contexts/appInfoContext";
 import { Button } from "@/components/ui/button";
 import {
   Modal,
@@ -26,74 +24,52 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { Spinner } from "@/components/ui/spinner";
-import { ErrorMessage } from "./ErrorMessage";
 
-type Phase = "confirm" | "running" | "done" | "failed";
-const POLL_MS = 5000;
+/** The prompt pasted into C3 Code. Kept here so it is easy to read and edit. */
+function restartPrompt(repoUrl: string): string {
+  return `Restart this AssetCare app from the training base.
+
+1. Reset the code to the base in ${repoUrl} (branch main). Make this workspace's package identical to that repository: overwrite every file that differs, add files that are missing, and delete files that are not in the base (new types, pages, metadata, data files). Leave node_modules, gen/ and the built UI output alone, and do not commit or push anything.
+2. If ui/react/package.json or package-lock.json changed, run npm ci in ui/react and restart the UI preview.
+3. Wait until the package has validated with no issues, then run AssetCareSetup.resetToBase() on the live app to restore the data and the risk model (it takes about two minutes). Show me the lines it returns.
+4. Check that AssetCareSetup.status() reports 4 sites, 60 assets, 16 technicians, 1,122 work orders, 30 failure events, 48 sensor series and 69,774 readings, and that asset-risk-v1 is the champion model with asset-risk-v2 and asset-risk-v3 as candidates.`;
+}
 
 export function RestartAppButton() {
   const { info } = useAppInfo();
   const [open, setOpen] = useState(false);
-  const [phase, setPhase] = useState<Phase>("confirm");
-  const [actionId, setActionId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
-  // Poll the background reset every 5 s while it runs.
-  useEffect(() => {
-    if (phase !== "running" || !actionId) return;
-    let cancelled = false;
-    const timer = window.setInterval(() => {
-      api
-        .resetStatus(actionId)
-        .then((status) => {
-          if (cancelled) return;
-          if (status.state === "done") {
-            setPhase("done");
-            window.setTimeout(() => window.location.reload(), 1500);
-          } else if (status.state === "failed") {
-            setError(status.error ?? "The reset failed.");
-            setPhase("failed");
-          }
-        })
-        .catch((err: unknown) => {
-          if (!cancelled) {
-            setError(errorMessage(err));
-            setPhase("failed");
-          }
-        });
-    }, POLL_MS);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [phase, actionId]);
+  const prompt = useMemo(
+    () => restartPrompt(info?.baseRepoUrl || "the training base repository"),
+    [info?.baseRepoUrl],
+  );
 
   if (!info?.user.canReset) return null;
 
-  const start = async () => {
-    setError(null);
+  const copy = async () => {
     try {
-      const id = await api.startReset();
-      setActionId(id);
-      setPhase("running");
-    } catch (err: unknown) {
-      setError(errorMessage(err));
-      setPhase("failed");
+      await navigator.clipboard.writeText(prompt);
+    } catch {
+      // Clipboard API blocked (for example inside an iframe without permission): select the text instead.
+      const area = document.getElementById(
+        "restart-prompt",
+      ) as HTMLTextAreaElement | null;
+      area?.select();
+      document.execCommand("copy");
     }
-  };
-
-  const onOpenChange = (next: boolean) => {
-    if (phase === "running") return; // keep the modal up until the reset finishes
-    setOpen(next);
-    if (!next) {
-      setPhase("confirm");
-      setError(null);
-    }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 2000);
   };
 
   return (
-    <Modal open={open} onOpenChange={onOpenChange}>
+    <Modal
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        setCopied(false);
+      }}
+    >
       <Tooltip>
         <TooltipTrigger asChild>
           <Button
@@ -108,70 +84,58 @@ export function RestartAppButton() {
         </TooltipTrigger>
         <TooltipContent side="right">Restart app</TooltipContent>
       </Tooltip>
-      <ModalContent width={460}>
-        <ModalHeader hideClose={phase === "running"}>
+      <ModalContent width={620}>
+        <ModalHeader>
           <ModalTitle>Restart the app?</ModalTitle>
           <ModalSubtitle>
             Are you sure you want to restart the app?
           </ModalSubtitle>
         </ModalHeader>
         <ModalBody>
-          {phase === "confirm" && (
-            <div className="flex flex-col gap-2 text-c3-regular-body-p2">
-              <p>
-                This puts the data and the risk model back to the start of the
-                training:
-              </p>
-              <ul className="list-disc pl-5">
-                <li>
-                  records you added are deleted, including those of types you
-                  created;
-                </li>
-                <li>
-                  sites, assets, work orders, failures and sensor readings are
-                  reloaded;
-                </li>
-                <li>
-                  model versions after asset-risk-v1 are removed and every asset
-                  is rescored.
-                </li>
-              </ul>
-              <p className="text-[var(--c3-style-basic-fg-neutral)]">
-                Your code is not changed. To start over completely, reset your
-                code to the training base from the Git menu first, then restart
-                the app.
-              </p>
-            </div>
-          )}
-          {phase === "running" && (
-            <div className="flex items-center gap-3 text-c3-regular-body-p2">
-              <Spinner size="md" /> Restarting… this takes about two minutes.
-              Keep this tab open.
-            </div>
-          )}
-          {phase === "done" && (
-            <p className="text-c3-regular-body-p2">Done. Reloading the app…</p>
-          )}
-          {phase === "failed" && error && (
-            <ErrorMessage title="Restart failed" message={error} />
-          )}
+          <div className="flex flex-col gap-3 text-c3-regular-body-p2">
+            <p>
+              Restarting puts your code, data and model back to the start of the
+              training. Everything you added is removed. Copy this prompt into
+              C3 Code to do it:
+            </p>
+            <label htmlFor="restart-prompt" className="sr-only">
+              Prompt for C3 Code
+            </label>
+            <textarea
+              id="restart-prompt"
+              readOnly
+              value={prompt}
+              rows={12}
+              className="w-full resize-none rounded-sm border border-[var(--c3-style-basic-border-neutral)] bg-[var(--c3-style-basic-bg-secondary)] p-3 font-mono text-c3-regular-label-l3 text-[var(--c3-style-basic-fg-primary)]"
+              onFocus={(e) => e.currentTarget.select()}
+            />
+          </div>
         </ModalBody>
-        {(phase === "confirm" || phase === "failed") && (
-          <ModalFooter>
-            <ModalFooterActions className="gap-2">
-              <Button
-                variant="outline"
-                appearance="secondary"
-                onClick={() => onOpenChange(false)}
-              >
-                Cancel
-              </Button>
-              <Button variant="solid" appearance="danger" onClick={start}>
-                {phase === "failed" ? "Try again" : "Restart app"}
-              </Button>
-            </ModalFooterActions>
-          </ModalFooter>
-        )}
+        <ModalFooter>
+          <ModalFooterActions className="gap-2">
+            <Button
+              variant="outline"
+              appearance="secondary"
+              onClick={() => setOpen(false)}
+            >
+              Close
+            </Button>
+            <Button
+              variant="solid"
+              appearance="accent"
+              leadingIcon={
+                copied ? (
+                  <Check className="size-4" />
+                ) : (
+                  <Copy className="size-4" />
+                )
+              }
+              onClick={copy}
+            >
+              {copied ? "Copied" : "Copy prompt"}
+            </Button>
+          </ModalFooterActions>
+        </ModalFooter>
       </ModalContent>
     </Modal>
   );

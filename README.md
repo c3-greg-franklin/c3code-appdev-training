@@ -15,11 +15,11 @@ Everything is industry neutral and synthetic: no customer names, no real sites.
 | Data | `data/*` (auto-loaded), `resource/data/*.csv` | 4 sites, 60 assets, 16 technicians, 30 failures, 48 sensor series with 69,774 readings, 1,122 work orders. The `part_usage` table is **not** shipped: attendees load it from Databricks in step 2 |
 | Data integration | `src/source/SourceWorkOrder.c3typ`, `metadata/FileSourceSystem`, `metadata/FileSourceCollection`, `metadata/Transform/SourceWorkOrder-WorkOrder.js` | The CMMS work-order CSV loaded through a real pipeline (source type → transform → `WorkOrder`) |
 | Metrics | `metadata/SimpleMetric`, `metadata/CompoundMetric` | `AverageVibration`, `AverageTemperature`, `MaxTemperature`, `AveragePressure`, `PressureStdDev` and the rolling-window compound metrics the model uses |
-| Model | `src/AssetRiskFeatures.*`, `src/AssetRiskService.*` | Feature sets `Asset#riskFeaturesV1` / `Asset#riskLabelV1`, `MlPipeline` (StandardScaler → LogisticRegression), `MlProject AssetRiskModel`, `MlModel asset-risk-v1` (CHAMPION), daily scoring CronJob |
+| Model | `src/AssetRiskFeatures.*`, `src/AssetRiskService.*` | Feature sets `Asset#riskFeaturesV1` / `Asset#riskLabelV1`, `MlPipeline` (StandardScaler → LogisticRegression), `MlProject AssetRiskModel`, `MlModel asset-risk-v1` (CHAMPION) plus two CANDIDATE alternatives `asset-risk-v2` (strong L2) / `asset-risk-v3` (sparse L1), daily scoring CronJob |
 | Roles | `metadata/Role/AssetCare.Role.Admin.json`, `AssetCare.Role.Technician.json` | Admin: everything. Technician: own site only (row-level `dataPermissions`), may change work-order status |
 | Config | `config/AssetCareConfig/AssetCareConfig.json` | `dataAsOf` (the app's "today", 2026-12-07), risk-band thresholds, `versionLabel`, `finalVersionUrl` |
 | UI | `ui/react/src` | Dashboard, Assets, Asset page, Work Orders, Work order page, Model page; every screen reads C3 types through `c3Call` |
-| Set-up | `src/AssetCareSetup.*` | `AssetCareSetup.run()` loads what the platform does not load by itself and trains the first model |
+| Set-up | `src/AssetCareSetup.*`, `seed/CronJob/assetcare-bootstrap.json` | `AssetCareSetup.run()` loads what the platform does not load by itself and trains the models; the seeded job calls it until the app is complete |
 
 The repository root is the C3 package `assetCare` (`assetCare.c3pkg.json`).
 
@@ -47,44 +47,60 @@ The repository root is the C3 package `assetCare` (`assetCare.c3pkg.json`).
 
 ## Running it in a fresh workspace
 
-1. Open the workspace. The platform deploys the package and loads `data/` (sites, assets, technicians, failures,
-   sensor series headers) automatically — the preview is usually up within about a minute.
-2. Run the set-up once (console, or ask C3 Code to run it):
+Nothing to do by hand: a fresh clone becomes the complete app on its own, about ten minutes after the workspace
+starts.
 
-   ```js
-   AssetCareSetup.run();
-   ```
-
-   It loads the sensor readings (~20 s), runs the work-order pipeline (~1–2 min), normalizes the 48 series (~10 s),
-   trains and promotes `asset-risk-v1` and scores every asset (~1.5 min), and creates the preview users. Re-running it is
-   harmless: every step skips what already exists.
+1. The platform deploys the package and loads `data/` (sites, assets, technicians, failures, sensor series headers)
+   and `seed/` (the two CronJobs) automatically; the preview is usually up within about a minute, with empty work
+   orders and no risk scores yet.
+2. The seeded job `assetcare-bootstrap` (`seed/CronJob/assetcare-bootstrap.json`) calls `AssetCareSetup.run()` every
+   five minutes. `run()` waits for the `data/` load to finish, then loads the sensor readings (~20 s), runs the
+   work-order pipeline (~1–2 min), normalizes the 48 series (~10 s), trains and promotes `asset-risk-v1` and scores
+   every asset (~1.5 min), trains the alternatives `asset-risk-v2` and `asset-risk-v3` (~2 min), creates the preview
+   users and, once everything is in place, pauses the job. If a step fails (for example the workspace restarts
+   mid-way) the next run picks up where it left off: every step skips what already exists.
 3. Check: `AssetCareSetup.status()` should report 4 / 60 / 16 / 1122 / 30 / 48 / 69774, 48 normalized series, 48
-   assets with a current score and `championVersion: 'asset-risk-v1'`.
+   assets with a current score and `championVersion: 'asset-risk-v1'`. The job's history is
+   `CronJob.forId('assetcare-bootstrap').lastRuns(5)`.
 4. Open the preview. Dashboard: 2 assets at High risk, 30 open work orders, 18 overdue, 8 failures in the last 90 days.
 
+`AssetCareSetup.run()` can also be called by hand (console, or ask C3 Code); wait for a running bootstrap job to finish
+first so two runs do not train the same model version at once.
+
 Frontend checks: `cd ui/react && npm run build` (runs lint, type-check and bundle).
+
+## Following along
+
+The book icon in the bottom-right corner of every screen opens the **Workshop** modal, with a toggle at the top:
+
+- **Follow along**: the twelve workshop prompts as a numbered timeline, each with its own Copy button and, for step
+  4, what to do before sending it. Source: `ui/react/src/config/trainingPrompts.ts`; keep it in step with the prompt
+  sheet in TRAINING.md.
+- **Capstone**: three projects to choose from, about 30 minutes each — *Sites on a map*, *Maintenance planner*,
+  *Biggest movers*. Picking one shows five or six steps, each with a prompt to copy into C3 Code and a check that it
+  worked; steps can be ticked off (remembered in the browser) and each project ends with stretch ideas.
+  Source: `ui/react/src/config/capstoneProjects.ts`.
 
 ## Restarting the app (back to the training base)
 
 The small circular-arrow icon at the bottom of the left navigation (Admin and workspace owner only) opens
-"Are you sure you want to restart the app?". Confirming runs `AssetCareSetup.resetToBase()` in the background
-(about two minutes) and reloads the page. It resets **data and model**, not code:
+"Are you sure you want to restart the app?" with a ready-made prompt and a **Copy prompt** button. Pasting the prompt
+into C3 Code makes C3 Code:
 
-- deletes all records of entity types the training added (any `entity type` in the package that is not part of the base);
-- removes records that are not in the base data and reloads sites, assets, technicians, failures, sensor series,
-  the 1,122 work orders and the 69,774 sensor readings; re-normalizes the series;
-- removes model versions after `asset-risk-v1` (cards, MlModels, routes) and extra `Asset#...` feature sets, makes
-  v1 CHAMPION again and rescores (2 High / 5 Medium / 41 Low);
-- leaves runtime configuration overrides (for example `finalVersionUrl`) alone.
+1. reset the code to `main` of the base repository (`AssetCareConfig.baseRepoUrl`), deleting whatever was added;
+2. reinstall UI dependencies if they changed;
+3. run `AssetCareSetup.resetToBase()`, which restores the data and model: it deletes records of entity types the
+   training added, reloads sites, assets, technicians, failures, sensor series, the 1,122 work orders and the 69,774
+   sensor readings, removes model versions after `asset-risk-v3`, makes v1 CHAMPION and v2 / v3 CANDIDATE again and rescores
+   (2 High / 5 Medium / 41 Low). Runtime configuration overrides are left alone;
+4. check the base counts with `AssetCareSetup.status()`.
 
-To start over completely, first reset the **code** to the training base from the C3 Code Git menu (an app cannot
-rewrite the workspace files), then press the button. From the console: `AssetCareSetup.startReset()` and
-`AssetCareSetup.resetStatus(id)`.
+The app itself changes nothing when the button is pressed: a running app cannot rewrite the workspace's code.
 
 ## Previewing as each role
 
-The app runs in DEV mode, so the platform test identity provider is available. `AssetCareSetup.run()` creates two
-users with **only** an AssetCare role:
+The app runs in DEV mode, so the platform test identity provider is available. The set-up (`AssetCareSetup.run()`)
+creates two users with **only** an AssetCare role:
 
 | User | Role | Sees |
 | --- | --- | --- |
@@ -112,6 +128,7 @@ returns an error page for it on this version, so prefer reopening the preview. S
 assetCare.c3pkg.json       the C3 package manifest (the repository root is the package)
 src/, metadata/, data/ ...  the package (see table above)
 resource/datagen/          the deterministic generator that produced the data files (python3 generate_data.py)
+skills/                    the repo-shipped C3 Code skill for the workshop
 TRAINING.md                the workshop steps with expected answers
 README.md                  this file
 ```

@@ -11,6 +11,7 @@ import ErrorReporterProvider from './components/ErrorBoundary/ErrorBoundary';
 import { AppInfoProvider } from './contexts/AppInfoProvider';
 import { HeaderStatus } from './components/common/HeaderStatus';
 import { VersionSwitchButton } from './components/common/VersionSwitchButton';
+import { WorkshopButton } from './components/common/WorkshopButton';
 import { Loading } from './components/common/Loading';
 
 const DashboardPage = lazy(() => import('./pages/Dashboard/DashboardPage'));
@@ -56,6 +57,7 @@ export default function App() {
             </div>
           </div>
           <VersionSwitchButton />
+          <WorkshopButton />
         </div>
       </AppInfoProvider>
     </ErrorReporterProvider>

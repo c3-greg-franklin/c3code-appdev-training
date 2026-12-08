@@ -19,8 +19,20 @@ var TEST_USERS = [
   },
 ];
 
+var BOOTSTRAP_CRON_ID = 'assetcare-bootstrap';
+var EXPECTED_SITES = 4;
+var EXPECTED_SERIES = 48;
+
 function run() {
   var report = ArrayType.ofStr().makeBuilder();
+
+  // The platform loads data/ on first deployment; when run() is started by the bootstrap job right after a fresh
+  // deployment that load may still be in progress. Wait for it (up to 4 minutes), otherwise try again next time.
+  if (!waitForBaseData(240000)) {
+    report.add('Base data not loaded yet (sites ' + Site.fetchCount() + '/' + EXPECTED_SITES + ', series ' +
+      AssetSensorSeries.fetchCount() + '/' + EXPECTED_SERIES + '); will retry');
+    return report.build();
+  }
 
   var readings = AssetCareSetup.loadSensorReadings(false);
   report.add('AssetSensorReading: ' + readings + ' readings');
@@ -28,22 +40,65 @@ function run() {
   var workOrders = AssetCareSetup.loadWorkOrders();
   report.add('WorkOrder: ' + workOrders + ' records');
 
-  var normalized = AssetCareSetup.normalizeSensors();
+  var normalized = AssetCareSetup.normalizeSensors(false);
   report.add('AssetSensorSeries: ' + normalized + ' of ' + AssetSensorSeries.fetchCount() + ' series normalized');
 
   var champion = AssetRiskModelVersion.fetch({ filter: Filter.eq('routeStatus', 'CHAMPION'), include: 'id', limit: 1 });
   if (champion.count === 0) {
-    var version = AssetRiskService.train();
-    AssetRiskService.promote(version.id);
+    ensureBaseModels(false, 1).forEach(function (line) {
+      report.add('AssetRiskModel: ' + line);
+    });
+    AssetRiskService.promote(BASE_MODEL_VERSION);
     var scored = AssetRiskService.score();
-    report.add('AssetRiskModel: trained and promoted ' + version.id + ' (AUC ' + version.auc + '), scored ' + scored.scoredAssets + ' assets');
+    report.add('AssetRiskModel: promoted ' + BASE_MODEL_VERSION + ', scored ' + scored.scoredAssets + ' assets');
   } else {
     report.add('AssetRiskModel: champion ' + champion.objs[0].id + ' already exists');
   }
+  // The alternative base versions (CANDIDATE), trained after the champion so promoting v1 never touches them.
+  ensureBaseModels(false).forEach(function (line) {
+    report.add('AssetRiskModel: ' + line);
+  });
 
   var users = AssetCareSetup.createTestUsers();
   report.add('Test users: ' + users.join(', '));
+
+  // Everything is in place: the bootstrap job has done its work and can stop firing.
+  var dataAsOf = AssetCareConfig.inst().configValue('dataAsOf');
+  var complete =
+    workOrders >= EXPECTED_WORK_ORDERS &&
+    normalized === AssetSensorSeries.fetchCount() &&
+    AssetRiskScore.fetchCount({ filter: Filter.eq('scoreDate', dataAsOf) }) >= EXPECTED_SERIES;
+  if (complete && deactivateBootstrap()) {
+    report.add('Set-up complete; bootstrap job paused');
+  }
   return report.build();
+}
+
+/** True once the platform has loaded the data/ files (sites and sensor series headers are the last to matter). */
+function waitForBaseData(maxWaitMs) {
+  var waited = 0;
+  while (Site.fetchCount() < EXPECTED_SITES || AssetSensorSeries.fetchCount() < EXPECTED_SERIES) {
+    if (waited >= maxWaitMs) {
+      return false;
+    }
+    Thread.sleep(10000);
+    waited += 10000;
+  }
+  return true;
+}
+
+/**
+ * Pauses the seeded bootstrap CronJob (keeps its schedule, stops it firing). Returns true when it was active before.
+ * `CronJob.forId(BOOTSTRAP_CRON_ID).resume()` starts it again.
+ */
+function deactivateBootstrap() {
+  var job = CronJob.fetch({ filter: Filter.eq('id', BOOTSTRAP_CRON_ID), include: 'id, inactive' });
+  if (job.count === 0 || job.objs[0].inactive) {
+    return false;
+  }
+  job.objs[0].pause();
+  log.info('Bootstrap job {} paused: AssetCare is fully set up', BOOTSTRAP_CRON_ID);
+  return true;
 }
 
 function loadWorkOrders() {
@@ -73,15 +128,25 @@ function loadWorkOrders() {
   return count;
 }
 
-function normalizeSensors() {
-  AssetSensorSeries.refreshNormalization(RefreshNormalizationSpec.make({ filter: 'true', sync: true, force: true }));
-  var normalized = 0;
-  AssetSensorSeries.fetchObjStream({ include: 'id' }).each(function (series) {
-    if (series.isNormalized()) {
-      normalized += 1;
+function normalizeSensors(force) {
+  var countNormalized = function () {
+    var n = 0;
+    AssetSensorSeries.fetchObjStream({ include: 'id' }).each(function (series) {
+      if (series.isNormalized()) {
+        n += 1;
+      }
+    });
+    return n;
+  };
+  var total = AssetSensorSeries.fetchCount();
+  if (!force) {
+    var already = countNormalized();
+    if (already === total) {
+      return already;
     }
-  });
-  return normalized;
+  }
+  AssetSensorSeries.refreshNormalization(RefreshNormalizationSpec.make({ filter: 'true', sync: true, force: true }));
+  return countNormalized();
 }
 
 function createTestUsers() {
@@ -136,6 +201,14 @@ function status() {
     riskScores: AssetRiskScore.fetchCount(),
     assetsWithCurrentScore: AssetRiskScore.fetchCount({ filter: Filter.eq('scoreDate', dataAsOf) }),
     championVersion: champion.count > 0 ? champion.objs[0].id : null,
+    candidateVersions: AssetRiskModelVersion.fetch({
+      filter: Filter.eq('routeStatus', 'CANDIDATE'),
+      include: 'id',
+      order: 'ascending(versionNumber)',
+      limit: 100,
+    }).objs.map(function (v) {
+      return v.id;
+    }),
     testUsers: testUsers.build(),
   });
 }
@@ -159,30 +232,28 @@ var BASE_ENTITY_TYPES = [
 /** Base types loaded from `data/<Type>/` files: records not in the file are removed before re-loading. */
 var DATA_FILE_TYPES = ['Site', 'Technician', 'Asset', 'FailureEvent', 'AssetSensorSeries'];
 var BASE_MODEL_VERSION = 'asset-risk-v1';
+/**
+ * The model versions that ship with the base app, in training order (version numbers are sequential, so the order
+ * fixes the ids). v1 is the CHAMPION; v2 and v3 are CANDIDATE alternatives with different regularization, so the
+ * Model page has options to compare and promote. Training step 9 adds the next version (asset-risk-v4).
+ */
+var BASE_MODEL_VERSIONS = [
+  { id: 'asset-risk-v1', notes: 'Base model: six features, L2 (C = 1.0)', options: null },
+  {
+    id: 'asset-risk-v2',
+    notes: 'Alternative: strong L2 regularization (C = 0.001): smaller, steadier weights',
+    options: { regularization: 0.001, penalty: 'l2' },
+  },
+  {
+    id: 'asset-risk-v3',
+    notes: 'Alternative: sparse L1 penalty (C = 0.002): weak features drop to a weight of 0',
+    options: { regularization: 0.002, penalty: 'l1' },
+  },
+];
+var BASE_MODEL_IDS = BASE_MODEL_VERSIONS.map(function (spec) {
+  return spec.id;
+});
 var BASE_FEATURE_SETS = ['Asset#riskFeaturesV1', 'Asset#riskLabelV1'];
-
-function startReset() {
-  var action = AsyncAction.submit(
-    AsyncActionSpec.make({ typeName: 'AssetCareSetup', action: 'resetToBase', args: {}, timeoutMinutes: 20 })
-  );
-  return action.id;
-}
-
-function resetStatus(actionId) {
-  var action = AsyncAction.forId(actionId);
-  if (!action) {
-    return AssetCareSetup.ResetStatus.make({ actionId: actionId, state: 'failed', error: 'Unknown reset ' + actionId });
-  }
-  action = action.get();
-  if (!action.hasCompleted()) {
-    return AssetCareSetup.ResetStatus.make({ actionId: actionId, state: 'running' });
-  }
-  var error = action.formatError ? action.formatError() : null;
-  if (error) {
-    return AssetCareSetup.ResetStatus.make({ actionId: actionId, state: 'failed', error: String(error) });
-  }
-  return AssetCareSetup.ResetStatus.make({ actionId: actionId, state: 'done', steps: action.result });
-}
 
 function resetToBase() {
   var report = ArrayType.ofStr().makeBuilder();
@@ -212,7 +283,7 @@ function resetToBase() {
   step('Re-loaded the base data files (sites, assets, technicians, failures, sensor series)');
   step('Work orders: ' + restoreWorkOrders() + ' records restored from work_orders.csv');
   step('Sensor readings: ' + AssetCareSetup.loadSensorReadings(true) + ' re-loaded');
-  step('Sensor series: ' + AssetCareSetup.normalizeSensors() + ' normalized');
+  step('Sensor series: ' + AssetCareSetup.normalizeSensors(true) + ' normalized');
 
   // 3. Model.
   resetModel().forEach(function (line) {
@@ -328,18 +399,15 @@ function restoreWorkOrders() {
 
 function resetModel() {
   var lines = [];
-  // Version cards and their MlModels (registered + trained), except the base version.
+  // Version cards and their MlModels (registered + trained), except the base versions.
   var keepModels = {};
   AssetRiskModelVersion.fetchObjStream({ include: 'id, model.id' }).each(function (card) {
-    if (card.id === BASE_MODEL_VERSION) {
+    if (BASE_MODEL_IDS.indexOf(card.id) >= 0 && card.model) {
       keepModels[card.id] = true;
-      if (card.model) keepModels[card.model.id] = true;
+      keepModels[card.model.id] = true;
       return;
     }
-    [card.model ? card.model.id : null, card.id].forEach(function (modelId) {
-      if (modelId) removeModel(modelId);
-    });
-    AssetRiskModelVersion.make({ id: card.id }).remove();
+    removeVersion(card);
     lines.push('Removed model version ' + card.id);
   });
   // Any other model of the project (for example one trained by hand during the training).
@@ -360,13 +428,15 @@ function resetModel() {
   });
   AssetRiskFeatures.ensureFeatureSets();
 
-  var base = AssetRiskModelVersion.fetch({ filter: Filter.eq('id', BASE_MODEL_VERSION), include: 'id, model.id' });
-  if (base.count === 0 || !base.objs[0].model) {
-    var trained = AssetRiskService.train('Base model: six features');
-    lines.push('Trained ' + trained.id + ' again (AUC ' + trained.auc + ')');
-  }
+  ensureBaseModels(true).forEach(function (line) {
+    lines.push(line);
+  });
   AssetRiskService.promote(BASE_MODEL_VERSION);
-  lines.push(BASE_MODEL_VERSION + ' is CHAMPION');
+  // Promoting retires only the outgoing champion; put every other base version back to CANDIDATE.
+  resetAlternativesToCandidate().forEach(function (line) {
+    lines.push(line);
+  });
+  lines.push(BASE_MODEL_VERSION + ' is CHAMPION; ' + BASE_MODEL_IDS.slice(1).join(', ') + ' are CANDIDATE');
 
   var removedScores = AssetRiskScore.removeAll({}, true);
   var scored = AssetRiskService.score();
@@ -383,6 +453,87 @@ function removeModel(modelId) {
   });
   var model = MlModel.fetch({ filter: Filter.eq('id', modelId), include: 'id' }).objs[0];
   if (model) model.remove();
+}
+
+/** Removes a version card with its registered and trained MlModels and their routes. */
+function removeVersion(card) {
+  [card.model ? card.model.id : null, card.id].forEach(function (modelId) {
+    if (modelId) removeModel(modelId);
+  });
+  AssetRiskModelVersion.make({ id: card.id }).remove();
+}
+
+/**
+ * Trains the {@link BASE_MODEL_VERSIONS} that are missing (a card without a trained model counts as missing).
+ *
+ * Version numbers are sequential, so a missing version can only be trained with its own id when every version before
+ * it exists and nothing after it does. With `allowRemoval` (resetToBase, where non-base versions are already gone) the
+ * base versions after the first missing one are removed and retrained in order; without it (run) the step is skipped
+ * with a message when the numbering no longer lines up, for example when a workspace trained its own v2 first.
+ *
+ * @param allowRemoval may remove base versions after the first missing one so they can be retrained in order
+ * @param limit train at most this many base versions (counting from v1); all of them when omitted
+ * @return one line per version trained or skipped
+ */
+function ensureBaseModels(allowRemoval, limit) {
+  var lines = [];
+  var specs = BASE_MODEL_VERSIONS.slice(0, limit || BASE_MODEL_VERSIONS.length);
+  var cards = {};
+  var maxNumber = 0;
+  AssetRiskModelVersion.fetchObjStream({ include: 'id, versionNumber, model.id' }).each(function (card) {
+    cards[card.id] = card;
+    if (card.versionNumber > maxNumber) maxNumber = card.versionNumber;
+  });
+  var firstMissing = -1;
+  specs.forEach(function (spec, i) {
+    if (firstMissing < 0 && !(cards[spec.id] && cards[spec.id].model)) firstMissing = i;
+  });
+  if (firstMissing < 0) return lines;
+
+  if (allowRemoval) {
+    BASE_MODEL_VERSIONS.slice(firstMissing).forEach(function (spec) {
+      if (cards[spec.id]) {
+        removeVersion(cards[spec.id]);
+        lines.push('Removed ' + spec.id + ' so the base versions can be retrained in order');
+      }
+    });
+  } else if (maxNumber !== firstMissing) {
+    lines.push(
+      'Did not train ' + specs.slice(firstMissing).map(function (s) {
+        return s.id;
+      }).join(', ') + ': version ' + maxNumber + ' already exists, so the ids would not line up (use resetToBase)'
+    );
+    return lines;
+  }
+
+  specs.slice(firstMissing).forEach(function (spec) {
+    var options = spec.options ? AssetRiskService.TrainOptions.make(spec.options) : null;
+    var trained = AssetRiskService.train(spec.notes, options);
+    lines.push('Trained ' + trained.id + ' (AUC ' + Math.round(trained.auc * 1000) / 1000 + ', ' + trained.routeStatus + ')');
+  });
+  return lines;
+}
+
+/** Sets every base version other than the champion back to CANDIDATE (route and card). */
+function resetAlternativesToCandidate() {
+  var lines = [];
+  BASE_MODEL_VERSIONS.slice(1).forEach(function (spec) {
+    var card = AssetRiskModelVersion.fetch({ filter: Filter.eq('id', spec.id), include: 'id, model.id, routeStatus' })
+      .objs[0];
+    if (!card || !card.model) return;
+    MlModel.Route.fetch({ filter: Filter.eq('model.id', card.model.id), include: 'id, status', limit: 10 }).objs.forEach(
+      function (route) {
+        if (!route.status || route.status.label !== 'CANDIDATE') {
+          route.updateStatus('CANDIDATE');
+          lines.push(spec.id + ' route set back to CANDIDATE');
+        }
+      }
+    );
+    if (card.routeStatus !== 'CANDIDATE') {
+      AssetRiskModelVersion.make({ id: spec.id, routeStatus: 'CANDIDATE' }).merge();
+    }
+  });
+  return lines;
 }
 
 /** Minimal CSV reader (header row, double-quoted fields with "" escapes). Returns one object per row. */

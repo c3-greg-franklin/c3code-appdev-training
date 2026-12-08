@@ -88,6 +88,8 @@ export interface AssetRiskModelVersion extends Ref {
   trainedAt?: string;
   routeStatus?: string;
   lastScoredAt?: string;
+  /** Pipeline and hyperparameters, for example `StandardScaler → LogisticRegression (L2, C = 1, balanced)`. */
+  algorithm?: string;
   notes?: string;
 }
 
@@ -108,6 +110,7 @@ export interface UserInfo {
   canScore?: boolean;
   canChangeStatus?: boolean;
   canTrain?: boolean;
+  canPromote?: boolean;
   canReset?: boolean;
 }
 
@@ -117,6 +120,7 @@ export interface AppInfo {
   riskBandMedium: number;
   finalVersionUrl?: string;
   versionLabel?: string;
+  baseRepoUrl?: string;
   appName?: string;
   user: UserInfo;
 }
@@ -139,9 +143,3 @@ export interface FetchResult<T> {
   hasMore?: boolean;
 }
 
-export interface ResetStatus {
-  actionId: string;
-  state: 'running' | 'done' | 'failed';
-  steps?: string[];
-  error?: string;
-}
